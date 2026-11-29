@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"compare/internal/diff"
+	"compare/internal/textio"
 )
 
 func side(name, text string, final bool) Side {
@@ -13,7 +14,14 @@ func side(name, text string, final bool) Side {
 	if text != "" {
 		lines = strings.Split(text, ",")
 	}
-	return Side{Name: name, Lines: lines, FinalNewline: final}
+	eols := make([]textio.EOL, len(lines))
+	for i := range eols {
+		eols[i] = textio.LF
+	}
+	if !final && len(eols) > 0 {
+		eols[len(eols)-1] = textio.EOLNone
+	}
+	return Side{Name: name, Lines: lines, EOLs: eols}
 }
 
 // Expected outputs were produced with diff -u on macOS and checked by hand.
@@ -122,5 +130,49 @@ func TestWriteUnified(t *testing.T) {
 				t.Errorf("got:\n%s\nwant:\n%s", got, tt.want)
 			}
 		})
+	}
+}
+
+// Each line is written with its own terminator, so a patch for a CRLF file
+// keeps its CRLFs (as GNU diff does).
+func TestWriteUnifiedCRLF(t *testing.T) {
+	a := Side{Name: "a", Lines: []string{"x", "y"}, EOLs: []textio.EOL{textio.CRLF, textio.CRLF}}
+	b := Side{Name: "b", Lines: []string{"x", "z"}, EOLs: []textio.EOL{textio.CRLF, textio.CRLF}}
+	var buf bytes.Buffer
+	if err := WriteUnified(&buf, a, b, diff.Lines(a.Lines, b.Lines), 3); err != nil {
+		t.Fatal(err)
+	}
+	want := "--- a\n+++ b\n@@ -1,2 +1,2 @@\n x\r\n-y\r\n+z\r\n"
+	if got := buf.String(); got != want {
+		t.Errorf("got %q\nwant %q", got, want)
+	}
+}
+
+// A hunk made only of Minor changes (ignored blank lines) is not printed,
+// like diff -B; Minor changes inside a real hunk are.
+func TestWriteUnifiedMinor(t *testing.T) {
+	a := side("a", "1,2,3,4,5,6,7,8,9,x", true)
+	b := side("b", "1,,2,3,4,5,6,7,8,9,y", true)
+	skipB := make([]bool, len(b.Lines))
+	skipB[1] = true
+	ops, err := diff.Compare(diff.Input{Keys: a.Lines}, diff.Input{Keys: b.Lines, Skip: skipB}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var buf bytes.Buffer
+	if err := WriteUnified(&buf, a, b, ops, 1); err != nil {
+		t.Fatal(err)
+	}
+	want := "--- a\n+++ b\n@@ -9,2 +10,2 @@\n 9\n-x\n+y\n"
+	if got := buf.String(); got != want {
+		t.Errorf("got %q\nwant %q", got, want)
+	}
+
+	// Only a minor change: nothing to print.
+	ops, _ = diff.Compare(diff.Input{Keys: a.Lines[:9]}, diff.Input{Keys: b.Lines[:10], Skip: skipB[:10]}, nil)
+	buf.Reset()
+	WriteUnified(&buf, a, b, ops, 3)
+	if buf.Len() != 0 {
+		t.Errorf("minor-only diff printed:\n%s", buf.String())
 	}
 }

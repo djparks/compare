@@ -1,9 +1,13 @@
 {
   "left": {
-    "path": "testdata/left.txt"
+    "path": "testdata/left.txt",
+    "encoding": "UTF-8",
+    "lineEnding": "LF"
   },
   "right": {
-    "path": "testdata/right.txt"
+    "path": "testdata/right.txt",
+    "encoding": "UTF-8",
+    "lineEnding": "LF"
   },
   "identical": false,
   "rows": [

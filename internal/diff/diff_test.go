@@ -117,8 +117,29 @@ func TestLinesRandom(t *testing.T) {
 	}
 	for i := 0; i < 2000; i++ {
 		a, b := gen(), gen()
-		apply(t, Lines(a, b), a, b)
+		ops := Lines(a, b)
+		apply(t, ops, a, b)
+		// Minimal means edits == n + m - 2·LCS. The quadratic dynamic-programming
+		// LCS is the reference.
+		if got, want := editCount(ops), len(a)+len(b)-2*lcsLen(a, b); got != want {
+			t.Fatalf("not minimal: %d edits, want %d\n a=%q\n b=%q", got, want, a, b)
+		}
 	}
+}
+
+func lcsLen(a, b []string) int {
+	prev, cur := make([]int, len(b)+1), make([]int, len(b)+1)
+	for i := 1; i <= len(a); i++ {
+		for j := 1; j <= len(b); j++ {
+			if a[i-1] == b[j-1] {
+				cur[j] = prev[j-1] + 1
+			} else {
+				cur[j] = max(prev[j], cur[j-1])
+			}
+		}
+		prev, cur = cur, prev
+	}
+	return prev[len(b)]
 }
 
 func FuzzLines(f *testing.F) {
@@ -185,6 +206,31 @@ func text(l *Line) string {
 		return "<filler>"
 	}
 	return l.Text
+}
+
+// BenchmarkLinesManyDiffs has thousands of change blocks spread through the
+// file, like the 100k spike sample: a large edit distance D. This is the case
+// where O(D²) memory hurts.
+func BenchmarkLinesManyDiffs(b *testing.B) {
+	const n = 100_000
+	left := make([]string, n)
+	right := make([]string, 0, n+n/10)
+	for i := range left {
+		left[i] = fmt.Sprintf("line %d", i)
+		switch {
+		case i%97 == 0: // deleted on the right
+		case i%131 == 0: // extra lines inserted on the right
+			right = append(right, left[i], "ins 1", "ins 2", "ins 3")
+		case i%50 == 0:
+			right = append(right, "changed")
+		default:
+			right = append(right, left[i])
+		}
+	}
+	b.ReportAllocs()
+	for i := 0; i < b.N; i++ {
+		Lines(left, right)
+	}
 }
 
 func BenchmarkLines(b *testing.B) {

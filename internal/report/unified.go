@@ -8,14 +8,24 @@ import (
 	"time"
 
 	"compare/internal/diff"
+	"compare/internal/textio"
 )
 
 // Side describes one input of a unified diff.
 type Side struct {
-	Name         string    // shown in the ---/+++ header
-	ModTime      time.Time // zero to omit the timestamp
-	Lines        []string
-	FinalNewline bool
+	Name    string    // shown in the ---/+++ header
+	ModTime time.Time // zero to omit the timestamp
+	Lines   []string
+	// EOLs holds each line's terminator, written back verbatim so the patch
+	// applies to CRLF and CR files too. Nil means every line ends in "\n".
+	EOLs []textio.EOL
+}
+
+func (s Side) eol(i int) textio.EOL {
+	if s.EOLs == nil {
+		return textio.LF
+	}
+	return s.EOLs[i]
 }
 
 // timeLayout matches GNU diff -u headers.
@@ -49,11 +59,16 @@ func WriteUnified(w io.Writer, a, b Side, ops []diff.Op, context int) error {
 
 type span struct{ start, end int } // half-open range of op indexes
 
+// isChange reports whether op starts or extends a hunk. Minor changes
+// (ignored blank lines) don't, like diff -B, but they are still printed when
+// they fall inside a hunk.
+func isChange(op diff.Op) bool { return op.Kind != diff.OpEqual && !op.Minor }
+
 // hunks groups changes that are within 2*context lines of each other.
 func hunks(ops []diff.Op, context int) []span {
 	var out []span
 	for i := 0; i < len(ops); {
-		if ops[i].Kind == diff.OpEqual {
+		if !isChange(ops[i]) {
 			i++
 			continue
 		}
@@ -62,11 +77,11 @@ func hunks(ops []diff.Op, context int) []span {
 		// is small enough that their context would overlap.
 		end := i
 		for {
-			for end < len(ops) && ops[end].Kind != diff.OpEqual {
+			for end < len(ops) && isChange(ops[end]) {
 				end++
 			}
 			gap := end
-			for gap < len(ops) && ops[gap].Kind == diff.OpEqual {
+			for gap < len(ops) && !isChange(ops[gap]) {
 				gap++
 			}
 			if gap < len(ops) && gap-end <= 2*context {
@@ -124,11 +139,23 @@ func hunkRange(start, count int) string {
 	return fmt.Sprintf("%d,%d", start+1, count)
 }
 
+// writeLine writes one line with its own terminator, so patches for CRLF
+// files keep their CRLFs.
+//
+// Limitation: unified diffs (and patch) split lines on LF only, so a bare CR
+// terminator (classic Mac OS, or a stray CR in a mixed file) can't be
+// represented. Such lines are written with LF so the output stays
+// well-formed and readable, but patch sees those lines differently and
+// rejects hunks that touch them. LF and CRLF files are unaffected.
 func writeLine(w *bufio.Writer, prefix byte, s Side, i int) {
 	w.WriteByte(prefix)
 	w.WriteString(s.Lines[i])
-	w.WriteByte('\n')
-	if i == len(s.Lines)-1 && !s.FinalNewline {
-		w.WriteString("\\ No newline at end of file\n")
+	switch eol := s.eol(i); eol {
+	case textio.EOLNone:
+		w.WriteString("\n\\ No newline at end of file\n")
+	case textio.CR:
+		w.WriteByte('\n')
+	default:
+		w.WriteString(eol.Bytes())
 	}
 }

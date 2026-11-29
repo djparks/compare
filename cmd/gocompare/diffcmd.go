@@ -8,9 +8,12 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"strconv"
+	"strings"
 
 	"compare/internal/diff"
 	"compare/internal/report"
+	"compare/internal/rules"
 	"compare/internal/textio"
 )
 
@@ -19,6 +22,34 @@ func runDiff(args []string, stdout, stderr io.Writer) int {
 	fs.SetOutput(stderr)
 	context := fs.Int("U", 3, "number of `lines` of unified context")
 	asJSON := fs.Bool("json", false, "print aligned rows as JSON instead of a unified diff")
+
+	// Compare options. Short names follow GNU diff where one exists.
+	var opts rules.Options
+	fs.BoolVar(&opts.IgnoreCase, "i", false, "ignore case differences")
+	fs.BoolVar(&opts.IgnoreSpaceChange, "b", false, "ignore changes in the amount of whitespace")
+	fs.BoolVar(&opts.IgnoreAllSpace, "w", false, "ignore all whitespace")
+	fs.BoolVar(&opts.IgnoreBlankLines, "B", false, "ignore added or removed blank lines")
+	fs.BoolVar(&opts.IgnoreTrailingSpace, "Z", false, "ignore whitespace at line end")
+	fs.BoolVar(&opts.IgnoreLeadingSpace, "ignore-leading-space", false, "ignore whitespace at line start")
+	fs.BoolVar(&opts.IgnoreLineEndings, "ignore-eol", false, "treat LF, CRLF, CR and a missing final newline as equal")
+	var loadOpts textio.Options
+	fs.Func("encoding", "`name` of the encoding to assume for files that aren't UTF-8 or UTF-16: Windows-1252 (default) or ISO-8859-1", func(s string) error {
+		e, err := textio.ParseEncoding(s)
+		loadOpts.Fallback = e
+		return err
+	})
+
+	var cons diff.Constraints
+	fs.Func("align", "force left line L and right line R onto one row, as `L:R` (1-based; repeatable)", func(s string) error {
+		an, err := parseAnchor(s)
+		cons.Anchors = append(cons.Anchors, an)
+		return err
+	})
+	fs.Func("isolate", "never pair these lines: `side:N` or side:N-M, side is left or right (1-based; repeatable)", func(s string) error {
+		iso, err := parseIsolation(s)
+		cons.Isolations = append(cons.Isolations, iso)
+		return err
+	})
 	fs.Usage = func() {
 		fmt.Fprintln(stderr, "Usage: gocompare diff [flags] <left> <right>")
 		fs.PrintDefaults()
@@ -35,12 +66,12 @@ func runDiff(args []string, stdout, stderr io.Writer) int {
 	}
 	leftPath, rightPath := fs.Arg(0), fs.Arg(1)
 
-	left, err := load(leftPath)
+	left, err := load(leftPath, loadOpts)
 	if err != nil {
 		fmt.Fprintf(stderr, "gocompare: %v\n", err)
 		return exitError
 	}
-	right, err := load(rightPath)
+	right, err := load(rightPath, loadOpts)
 	if err != nil {
 		fmt.Fprintf(stderr, "gocompare: %v\n", err)
 		return exitError
@@ -50,18 +81,25 @@ func runDiff(args []string, stdout, stderr io.Writer) int {
 		return diffBinary(left, right, *asJSON, stdout, stderr)
 	}
 
-	ops := diff.Lines(compareKeys(left), compareKeys(right))
+	leftIn, rightIn := rules.Input(left, opts), rules.Input(right, opts)
+	ops, err := diff.Compare(leftIn, rightIn, &cons)
+	if err != nil {
+		fmt.Fprintf(stderr, "gocompare: %v\n", err)
+		return exitError
+	}
+	// Whether the files match doesn't depend on constraints: isolating an
+	// equal line changes the rows, not the answer.
 	code := exitSame
-	if !diff.Identical(ops) {
+	if !rules.SameContent(leftIn, rightIn) {
 		code = exitDiffer
 	}
 
 	if *asJSON {
 		out := jsonResult{
-			Left:      jsonSide{Path: leftPath},
-			Right:     jsonSide{Path: rightPath},
+			Left:      textSide(left),
+			Right:     textSide(right),
 			Identical: code == exitSame,
-			Rows:      diff.Align(ops, left.Lines, right.Lines),
+			Rows:      diff.AlignWith(ops, left.Lines, right.Lines, &cons),
 		}
 		if err := writeJSON(stdout, out); err != nil {
 			fmt.Fprintf(stderr, "gocompare: %v\n", err)
@@ -70,8 +108,8 @@ func runDiff(args []string, stdout, stderr io.Writer) int {
 		return code
 	}
 
-	a := report.Side{Name: leftPath, ModTime: left.ModTime, Lines: left.Lines, FinalNewline: left.FinalNewline}
-	b := report.Side{Name: rightPath, ModTime: right.ModTime, Lines: right.Lines, FinalNewline: right.FinalNewline}
+	a := report.Side{Name: leftPath, ModTime: left.ModTime, Lines: left.Lines, EOLs: left.EOLs}
+	b := report.Side{Name: rightPath, ModTime: right.ModTime, Lines: right.Lines, EOLs: right.EOLs}
 	if err := report.WriteUnified(stdout, a, b, ops, *context); err != nil {
 		fmt.Fprintf(stderr, "gocompare: %v\n", err)
 		return exitError
@@ -79,7 +117,49 @@ func runDiff(args []string, stdout, stderr io.Writer) int {
 	return code
 }
 
-func load(path string) (*textio.File, error) {
+// parseAnchor parses "L:R" (1-based line numbers).
+func parseAnchor(s string) (diff.Anchor, error) {
+	l, r, ok := strings.Cut(s, ":")
+	if !ok {
+		return diff.Anchor{}, fmt.Errorf("want L:R, got %q", s)
+	}
+	ln, err1 := strconv.Atoi(l)
+	rn, err2 := strconv.Atoi(r)
+	if err1 != nil || err2 != nil || ln < 1 || rn < 1 {
+		return diff.Anchor{}, fmt.Errorf("want positive line numbers L:R, got %q", s)
+	}
+	return diff.Anchor{Left: ln - 1, Right: rn - 1}, nil
+}
+
+// parseIsolation parses "left:N", "right:N" or "side:N-M" (1-based, inclusive).
+func parseIsolation(s string) (diff.Isolation, error) {
+	sideName, rng, ok := strings.Cut(s, ":")
+	var iso diff.Isolation
+	switch sideName {
+	case "left":
+		iso.Side = diff.Left
+	case "right":
+		iso.Side = diff.Right
+	default:
+		ok = false
+	}
+	if !ok {
+		return iso, fmt.Errorf("want left:N or right:N[-M], got %q", s)
+	}
+	from, to, isRange := strings.Cut(rng, "-")
+	if !isRange {
+		to = from
+	}
+	n, err1 := strconv.Atoi(from)
+	m, err2 := strconv.Atoi(to)
+	if err1 != nil || err2 != nil || n < 1 || m < n {
+		return iso, fmt.Errorf("want a line N or range N-M with 1 <= N <= M, got %q", rng)
+	}
+	iso.Start, iso.End = n-1, m
+	return iso, nil
+}
+
+func load(path string, opts textio.Options) (*textio.File, error) {
 	info, err := os.Stat(path)
 	if err != nil {
 		return nil, err
@@ -87,20 +167,7 @@ func load(path string) (*textio.File, error) {
 	if info.IsDir() {
 		return nil, fmt.Errorf("%s: is a directory (folder compare arrives in Phase 5)", path)
 	}
-	return textio.Load(path)
-}
-
-// compareKeys returns the strings the diff engine compares. A last line
-// without a trailing newline gets a distinct key, so "x" and "x\n" differ,
-// as they do for diff(1). Phase 1 turns this into configurable options.
-func compareKeys(f *textio.File) []string {
-	if f.FinalNewline || len(f.Lines) == 0 {
-		return f.Lines
-	}
-	keys := make([]string, len(f.Lines))
-	copy(keys, f.Lines)
-	keys[len(keys)-1] += "\x00no-newline"
-	return keys
+	return textio.LoadWith(path, opts)
 }
 
 func diffBinary(left, right *textio.File, asJSON bool, stdout, stderr io.Writer) int {
@@ -128,8 +195,17 @@ func diffBinary(left, right *textio.File, asJSON bool, stdout, stderr io.Writer)
 }
 
 type jsonSide struct {
-	Path   string `json:"path"`
-	Binary bool   `json:"binary,omitempty"`
+	Path       string `json:"path"`
+	Binary     bool   `json:"binary,omitempty"`
+	Encoding   string `json:"encoding,omitempty"`
+	BOM        bool   `json:"bom,omitempty"`
+	LineEnding string `json:"lineEnding,omitempty"`
+	Mixed      bool   `json:"mixedLineEndings,omitempty"`
+}
+
+func textSide(f *textio.File) jsonSide {
+	eol, mixed := f.LineEnding()
+	return jsonSide{Path: f.Path, Encoding: f.Encoding.String(), BOM: f.BOM, LineEnding: eol.String(), Mixed: mixed}
 }
 
 type jsonResult struct {

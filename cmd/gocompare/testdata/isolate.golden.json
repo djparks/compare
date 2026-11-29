@@ -1,0 +1,193 @@
+{
+  "left": {
+    "path": "testdata/left.txt",
+    "encoding": "UTF-8",
+    "lineEnding": "LF"
+  },
+  "right": {
+    "path": "testdata/right.txt",
+    "encoding": "UTF-8",
+    "lineEnding": "LF"
+  },
+  "identical": false,
+  "rows": [
+    {
+      "kind": "same",
+      "left": {
+        "num": 1,
+        "text": "Gibberish"
+      },
+      "right": {
+        "num": 1,
+        "text": "Gibberish"
+      }
+    },
+    {
+      "kind": "same",
+      "left": {
+        "num": 2,
+        "text": "1"
+      },
+      "right": {
+        "num": 2,
+        "text": "1"
+      }
+    },
+    {
+      "kind": "same",
+      "left": {
+        "num": 3,
+        "text": "2"
+      },
+      "right": {
+        "num": 3,
+        "text": "2"
+      }
+    },
+    {
+      "kind": "left-only",
+      "left": {
+        "num": 4,
+        "text": "3"
+      },
+      "right": null
+    },
+    {
+      "kind": "right-only",
+      "left": null,
+      "right": {
+        "num": 4,
+        "text": "5"
+      }
+    },
+    {
+      "kind": "same",
+      "left": {
+        "num": 5,
+        "text": "4"
+      },
+      "right": {
+        "num": 5,
+        "text": "4"
+      }
+    },
+    {
+      "kind": "same",
+      "left": {
+        "num": 6,
+        "text": "alpha"
+      },
+      "right": {
+        "num": 6,
+        "text": "alpha"
+      }
+    },
+    {
+      "kind": "same",
+      "left": {
+        "num": 7,
+        "text": "beta"
+      },
+      "right": {
+        "num": 7,
+        "text": "beta"
+      }
+    },
+    {
+      "kind": "same",
+      "left": {
+        "num": 8,
+        "text": "gamma"
+      },
+      "right": {
+        "num": 8,
+        "text": "gamma"
+      }
+    },
+    {
+      "kind": "same",
+      "left": {
+        "num": 9,
+        "text": "delta"
+      },
+      "right": {
+        "num": 9,
+        "text": "delta"
+      }
+    },
+    {
+      "kind": "same",
+      "left": {
+        "num": 10,
+        "text": "epsilon"
+      },
+      "right": {
+        "num": 10,
+        "text": "epsilon"
+      }
+    },
+    {
+      "kind": "same",
+      "left": {
+        "num": 11,
+        "text": "zeta"
+      },
+      "right": {
+        "num": 11,
+        "text": "zeta"
+      }
+    },
+    {
+      "kind": "same",
+      "left": {
+        "num": 12,
+        "text": "eta"
+      },
+      "right": {
+        "num": 12,
+        "text": "eta"
+      }
+    },
+    {
+      "kind": "changed",
+      "left": {
+        "num": 13,
+        "text": "theta"
+      },
+      "right": {
+        "num": 13,
+        "text": "THETA"
+      }
+    },
+    {
+      "kind": "changed",
+      "left": {
+        "num": 14,
+        "text": "iota"
+      },
+      "right": {
+        "num": 14,
+        "text": "theta-and-a-half"
+      }
+    },
+    {
+      "kind": "same",
+      "left": {
+        "num": 15,
+        "text": "kappa"
+      },
+      "right": {
+        "num": 15,
+        "text": "kappa"
+      }
+    },
+    {
+      "kind": "right-only",
+      "left": null,
+      "right": {
+        "num": 16,
+        "text": "lambda"
+      }
+    }
+  ]
+}

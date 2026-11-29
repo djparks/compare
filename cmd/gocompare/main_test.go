@@ -25,6 +25,15 @@ func TestDiffExitCodes(t *testing.T) {
 		{"one arg", []string{"diff", td + "/left.txt"}, exitError},
 		{"no args", nil, exitError},
 		{"unknown command", []string{"frobnicate"}, exitError},
+		{"isolate on identical files", []string{"diff", "-isolate", "left:4", td + "/left.txt", td + "/left.txt"}, exitSame},
+		{"isolate range", []string{"diff", "-isolate", "right:2-4", td + "/left.txt", td + "/right.txt"}, exitDiffer},
+		{"align", []string{"diff", "-align", "4:4", td + "/left.txt", td + "/right.txt"}, exitDiffer},
+		{"align out of range", []string{"diff", "-align", "99:1", td + "/left.txt", td + "/right.txt"}, exitError},
+		{"crossing anchors", []string{"diff", "-align", "1:3", "-align", "2:1", td + "/left.txt", td + "/right.txt"}, exitError},
+		{"bad align syntax", []string{"diff", "-align", "4", td + "/left.txt", td + "/right.txt"}, exitError},
+		{"bad isolate side", []string{"diff", "-isolate", "middle:4", td + "/left.txt", td + "/right.txt"}, exitError},
+		{"bad isolate range", []string{"diff", "-isolate", "left:5-2", td + "/left.txt", td + "/right.txt"}, exitError},
+		{"anchored and isolated", []string{"diff", "-align", "4:4", "-isolate", "left:4", td + "/left.txt", td + "/right.txt"}, exitError},
 		{"help", []string{"help"}, exitSame},
 		{"version", []string{"version"}, exitSame},
 	}
@@ -66,6 +75,10 @@ func TestDiffGolden(t *testing.T) {
 		{"unified.golden", []string{"diff", "testdata/left.txt", "testdata/right.txt"}},
 		{"unified-U0.golden", []string{"diff", "-U", "0", "testdata/left.txt", "testdata/right.txt"}},
 		{"rows.golden.json", []string{"diff", "-json", "testdata/left.txt", "testdata/right.txt"}},
+		// The Beyond Compare Isolate example: left "3" (line 4) unpaired from right "5".
+		{"isolate.golden.json", []string{"diff", "-json", "-isolate", "left:4", "testdata/left.txt", "testdata/right.txt"}},
+		// Align left "theta" (13) with right "theta-and-a-half" (14) instead of "THETA".
+		{"align.golden", []string{"diff", "-align", "13:14", "testdata/left.txt", "testdata/right.txt"}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.golden, func(t *testing.T) {

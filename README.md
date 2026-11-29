@@ -30,8 +30,29 @@ Compare two files:
 bin/gocompare diff left.txt right.txt          # unified diff, 3 lines of context
 bin/gocompare diff -U 0 left.txt right.txt     # no context lines
 bin/gocompare diff -json left.txt right.txt    # aligned rows as JSON
+bin/gocompare diff -align 13:14 left.txt right.txt        # Align With: left line 13 opposite right line 14
+bin/gocompare diff -isolate left:4 -json left.txt right.txt   # Isolate: never pair left line 4 (or left:4-6)
+bin/gocompare diff -i -b -B left.txt right.txt  # ignore case, whitespace changes, blank lines
 bin/gocompare help
+bin/gocompare diff -h                           # all flags
 ```
+
+Compare options (the short names follow GNU `diff`):
+
+| Flag | Ignores |
+|---|---|
+| `-i` | case differences |
+| `-b` | changes in the amount of whitespace |
+| `-w` | all whitespace |
+| `-B` | added or removed blank lines |
+| `-Z` | whitespace at line end |
+| `-ignore-leading-space` | whitespace at line start |
+| `-ignore-eol` | LF vs CRLF vs CR, and a missing final newline |
+
+Files are decoded automatically: UTF-8, or UTF-16 with or without a BOM.
+Anything else is read as Windows-1252, or another encoding set with
+`-encoding ISO-8859-1`. A Windows-1252 file and a UTF-8 file with the same
+text compare as identical.
 
 Exit status matches `diff`: **0** if the files are identical, **1** if they
 differ, **2** on error. Folder compare isn't implemented yet.
@@ -97,8 +118,9 @@ verification checklist and frontend-only tests (`npm test`).
 
 ```
 cmd/gocompare      command-line entry point
-internal/diff      line diff (Myers) and aligned-row generation
-internal/textio    file loading, line splitting, binary detection
+internal/diff      line diff (linear-space Myers), Align With / Isolate, aligned rows
+internal/textio    file loading and saving: encodings, line endings, binary detection
+internal/rules     compare options -> comparison keys (ignore case, whitespace, ...)
 internal/report    unified diff output
 spike/wailsview    Phase 0 GUI spike (separate Go module)
 Plan.md            roadmap and Beyond Compare feature comparison

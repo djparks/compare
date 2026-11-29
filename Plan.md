@@ -117,6 +117,27 @@ Tags used in this revision:
 9. Add compare options: ignore whitespace (leading, trailing, all), ignore case, ignore blank lines, and ignore line endings. Implement these as a normalization step that produces the comparison key, while the original text is kept for display.
 10. Add unit tests with fixtures, golden files, a fuzz test (diff → apply → must reproduce the right side), and benchmarks on 10 MB / 1 M-line files.
 
+**Status:**
+- **1.2 done (2026-11-29).** `diff.Constraints{Anchors, Isolations}` with `Validate`, `LinesWith` and `AlignWith` in `internal/diff/constraints.go`. CLI: `gocompare diff -align L:R -isolate left:N[-M]`.
+  - Tested: the BC Isolate example, isolation inside a larger run, anchors on equal and changed pairs, no pairing across anchors, all validation errors, and 3,000 random constrained cases.
+  - Isolating an *equal* line unpairs it too (see open question 4.5.3).
+- **1.4 done (2026-11-29).** Linear-space Myers (middle-snake bisection) replaces the O(D²)-memory version. Many-diffs 100k benchmark: 464 MB → 17.6 MB at the same speed. Minimality is verified against an LCS reference.
+- **1.7 and 1.8 done** as part of Phase 0 and 1.2. Pairing is order-preserving and pluggable (`pairInOrder`), ready for Phase 7.
+- **1.3 done (2026-11-29).** `internal/textio` handles:
+  - encodings: BOM detection (UTF-8 and UTF-16 LE/BE), BOM-less UTF-16 sniffing, and a configurable legacy fallback (Windows-1252 by default, or ISO-8859-1);
+  - per-line endings (LF/CRLF/CR/none) and binary detection;
+  - `File.Encode()`, which saves files back byte for byte (tested for every encoding, and every byte value in the legacy ones).
+  - Notes:
+    - Windows-1252 uses our own table, because x/text maps its 5 undefined bytes to U+FFFD, which would corrupt files on save.
+    - Binary is reported as `File.Binary` rather than a typed error, because callers need the bytes for a binary compare.
+    - Uses `golang.org/x/text` v0.22.0, the only cached version that supports Go 1.24. **v0.34.0 is the newest that supports Go 1.24**; upgrade with `GOTOOLCHAIN=local go get golang.org/x/text@v0.34.0`.
+- **1.9 done (2026-11-29).** `internal/rules` turns `Options` into comparison keys: ignore case (Unicode folding), leading/trailing/changed/all whitespace, blank lines, and line endings. CLI flags follow GNU diff: `-i -b -w -B -Z`, plus `-ignore-leading-space` and `-ignore-eol`.
+  - **Blank lines** are handled as *skippable* lines (`diff.Input.Skip`): matching ignores them, they're woven back in as `Minor` ops, and they never pair with real lines.
+  - **Unimportant rows:** `AlignedRow.Unimportant` marks ignored differences (same rows whose text differs, and skipped blank lines), ready for the Phase 3 "Minor" toggle.
+  - **Deliberate differences from `diff`:** `-B` ignores blank lines while matching, which is BC behavior. macOS `diff -B` only hides hunks made entirely of blank-line changes. Every output still applies cleanly with `patch`.
+  - **Limitation:** unified output can't represent bare-CR line endings, because patch splits on LF only. Hunks touching CR-terminated lines won't apply. LF and CRLF files are fine.
+- **Next:** 1.5 (patience/histogram diff, which would also give more readable ties, e.g. `-b` matching `}` rather than a blank line), 1.6 (intra-line diff), and 1.10 (10 MB / 1M-line benchmarks).
+
 ## Phase 2: App Shell *(new, items moved from Phase 1 and Phase 6)*
 
 1. Build the main window with tabs, so several compares can be open at once. *(moved)*
