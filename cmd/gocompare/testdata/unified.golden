@@ -1,0 +1,21 @@
+--- testdata/left.txt
++++ testdata/right.txt
+@@ -1,7 +1,7 @@
+ Gibberish
+ 1
+ 2
+-3
++5
+ 4
+ alpha
+ beta
+@@ -10,6 +10,7 @@
+ epsilon
+ zeta
+ eta
+-theta
+-iota
++THETA
++theta-and-a-half
+ kappa
++lambda

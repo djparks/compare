@@ -1,0 +1,207 @@
+package diff
+
+import (
+	"fmt"
+	"math/rand"
+	"reflect"
+	"strings"
+	"testing"
+)
+
+// apply rebuilds both sides from an edit script so tests can check that the
+// script is a faithful description of the inputs.
+func apply(t testing.TB, ops []Op, a, b []string) {
+	t.Helper()
+	var gotA, gotB []string
+	ai, bi := 0, 0
+	for _, op := range ops {
+		switch op.Kind {
+		case OpEqual:
+			if op.A != ai || op.B != bi {
+				t.Fatalf("equal op at (%d,%d), want (%d,%d)", op.A, op.B, ai, bi)
+			}
+			if a[op.A] != b[op.B] {
+				t.Fatalf("equal op pairs %q with %q", a[op.A], b[op.B])
+			}
+			gotA, gotB = append(gotA, a[op.A]), append(gotB, b[op.B])
+			ai, bi = ai+1, bi+1
+		case OpDelete:
+			if op.A != ai {
+				t.Fatalf("delete op at A=%d, want %d", op.A, ai)
+			}
+			gotA = append(gotA, a[op.A])
+			ai++
+		case OpInsert:
+			if op.B != bi {
+				t.Fatalf("insert op at B=%d, want %d", op.B, bi)
+			}
+			gotB = append(gotB, b[op.B])
+			bi++
+		}
+	}
+	if !reflect.DeepEqual(nilIfEmpty(gotA), nilIfEmpty(a)) || !reflect.DeepEqual(nilIfEmpty(gotB), nilIfEmpty(b)) {
+		t.Fatalf("ops do not reproduce inputs\n a=%q\n b=%q\n ops=%v", a, b, ops)
+	}
+}
+
+func nilIfEmpty(s []string) []string {
+	if len(s) == 0 {
+		return nil
+	}
+	return s
+}
+
+func editCount(ops []Op) int {
+	n := 0
+	for _, op := range ops {
+		if op.Kind != OpEqual {
+			n++
+		}
+	}
+	return n
+}
+
+func split(s string) []string {
+	if s == "" {
+		return nil
+	}
+	return strings.Split(s, ",")
+}
+
+func TestLines(t *testing.T) {
+	tests := []struct {
+		a, b  string
+		edits int // minimal edit distance
+	}{
+		{"", "", 0},
+		{"a", "", 1},
+		{"", "a", 1},
+		{"a,b,c", "a,b,c", 0},
+		{"a,b,c", "a,x,c", 2},
+		{"a,b,c,a,b,b,a", "c,b,a,b,a,c", 5}, // the example from Myers' paper
+		{"a,b,c", "c,b,a", 4},
+		{"x,a,b,c", "a,b,c,x", 2},
+	}
+	for _, tt := range tests {
+		t.Run(tt.a+"|"+tt.b, func(t *testing.T) {
+			a, b := split(tt.a), split(tt.b)
+			ops := Lines(a, b)
+			apply(t, ops, a, b)
+			if got := editCount(ops); got != tt.edits {
+				t.Errorf("edits = %d, want %d (ops %v)", got, tt.edits, ops)
+			}
+		})
+	}
+}
+
+func TestLinesDeletesBeforeInserts(t *testing.T) {
+	ops := Lines(split("a,b,c,d"), split("a,x,y,d"))
+	want := []OpKind{OpEqual, OpDelete, OpDelete, OpInsert, OpInsert, OpEqual}
+	var got []OpKind
+	for _, op := range ops {
+		got = append(got, op.Kind)
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("kinds = %v, want %v", got, want)
+	}
+}
+
+func TestLinesRandom(t *testing.T) {
+	r := rand.New(rand.NewSource(1))
+	gen := func() []string {
+		s := make([]string, r.Intn(30))
+		for i := range s {
+			s[i] = string(rune('a' + r.Intn(4)))
+		}
+		return s
+	}
+	for i := 0; i < 2000; i++ {
+		a, b := gen(), gen()
+		apply(t, Lines(a, b), a, b)
+	}
+}
+
+func FuzzLines(f *testing.F) {
+	f.Add("a\nb\nc", "a\nc\nd")
+	f.Add("", "x")
+	f.Fuzz(func(t *testing.T, sa, sb string) {
+		a, b := strings.Split(sa, "\n"), strings.Split(sb, "\n")
+		if len(a)+len(b) > 2000 {
+			t.Skip()
+		}
+		apply(t, Lines(a, b), a, b)
+	})
+}
+
+// TestAlignBeyondCompareExample is the example from the Beyond Compare
+// Isolate screenshots: line 4 is paired as a changed row.
+func TestAlignBeyondCompareExample(t *testing.T) {
+	a := split("Gibberish,1,2,3,4")
+	b := split("Gibberish,1,2,5,4")
+	rows := Align(Lines(a, b), a, b)
+	var got []string
+	for _, r := range rows {
+		got = append(got, fmt.Sprintf("%s %s|%s", r.Kind, text(r.Left), text(r.Right)))
+	}
+	want := []string{
+		"same Gibberish|Gibberish",
+		"same 1|1",
+		"same 2|2",
+		"changed 3|5",
+		"same 4|4",
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("rows:\n%s\nwant:\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
+	}
+}
+
+func TestAlignUnevenHunk(t *testing.T) {
+	a := split("a,d1,d2,d3,z")
+	b := split("a,i1,z")
+	rows := Align(Lines(a, b), a, b)
+	wantKinds := []RowKind{RowSame, RowChanged, RowLeftOnly, RowLeftOnly, RowSame}
+	for i, r := range rows {
+		if r.Kind != wantKinds[i] {
+			t.Errorf("row %d kind = %s, want %s", i, r.Kind, wantKinds[i])
+		}
+	}
+	if rows[2].Right != nil || rows[2].Left.Num != 3 {
+		t.Errorf("row 2 = %+v, want left line 3 with right filler", rows[2])
+	}
+}
+
+func TestRowKindText(t *testing.T) {
+	for k := RowSame; k <= RowRightOnly; k++ {
+		b, _ := k.MarshalText()
+		var back RowKind
+		if err := back.UnmarshalText(b); err != nil || back != k {
+			t.Errorf("round trip %v: got %v, %v", k, back, err)
+		}
+	}
+}
+
+func text(l *Line) string {
+	if l == nil {
+		return "<filler>"
+	}
+	return l.Text
+}
+
+func BenchmarkLines(b *testing.B) {
+	for _, n := range []int{1_000, 100_000} {
+		r := rand.New(rand.NewSource(1))
+		left := make([]string, n)
+		for i := range left {
+			left[i] = fmt.Sprintf("line %d", i)
+		}
+		right := append([]string(nil), left...)
+		for i := 0; i < n/100; i++ { // ~1% of lines changed
+			right[r.Intn(n)] = "changed"
+		}
+		b.Run(fmt.Sprint(n), func(b *testing.B) {
+			for i := 0; i < b.N; i++ {
+				Lines(left, right)
+			}
+		})
+	}
+}

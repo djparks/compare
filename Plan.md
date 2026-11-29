@@ -82,6 +82,15 @@ Tags used in this revision:
 4. Add `gocompare diff --json` to dump `[]AlignedRow`. It's useful for golden tests and for debugging the UI later.
 5. **Spike:** build a throwaway Wails + CodeMirror page that renders two panes from Go-supplied aligned rows, with filler rows and synced scrolling. This settles the riskiest UI question early.
 
+**Status (2026-11-29):**
+- Steps 1–4 are done. See `Makefile`, `.github/workflows/ci.yml` and `cmd/gocompare`. Unified output matches `diff -u` / `diff -U0` byte for byte on the fixtures.
+- Step 5 is built in `spike/wailsview` and its alignment logic is unit-tested (`npm test`), but it still needs a manual run. Use the checklist in `spike/wailsview/README.md`.
+- Record the results here:
+  - Verdict:
+  - 100k sample: Go diff ___ ms, bridge ___ ms, payload ___ KB, render ___ ms
+  - Scrolling feel:
+- **Decision (2026-11-29): stay on Go 1.24 and pin Wails v2.12.0.** It is the newest release that supports Go 1.24 (v2.13–v2.17.0 need Go 1.25, and v2.17.1 needs Go 1.26). Keep this pin when the GUI joins the main module in Phase 2. Revisit when the project moves to a newer Go version.
+
 ## Phase 1: Core Engine (Priority)
 
 1. Define the data model: `Line`, `Hunk`, `DiffResult`, and `AlignedRow {Left *Line, Right *Line, Kind}`. Kinds are same, changed, left-only, and right-only.

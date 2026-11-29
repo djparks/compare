@@ -1,0 +1,2 @@
+# Keep test fixtures byte-exact on every OS (golden files are compared byte for byte).
+**/testdata/** -text

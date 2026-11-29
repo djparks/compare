@@ -1,0 +1,12 @@
+--- testdata/left.txt
++++ testdata/right.txt
+@@ -4 +4 @@
+-3
++5
+@@ -13,2 +13,2 @@
+-theta
+-iota
++THETA
++theta-and-a-half
+@@ -15,0 +16 @@
++lambda

@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>gocompare spike</title>
+  </head>
+  <body>
+    <header class="toolbar">
+      <button data-sample="2000">Sample 2k</button>
+      <button data-sample="100000">Sample 100k</button>
+      <span class="sep"></span>
+      <input id="left-path" placeholder="left file path" />
+      <input id="right-path" placeholder="right file path" />
+      <button id="compare">Compare</button>
+      <span class="sep"></span>
+      <button id="prev">Prev diff</button>
+      <button id="next">Next diff</button>
+    </header>
+    <div class="names"><div id="left-name"></div><div id="right-name"></div></div>
+    <main class="panes">
+      <div id="left" class="pane"></div>
+      <div id="right" class="pane"></div>
+    </main>
+    <footer id="status">loading…</footer>
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>

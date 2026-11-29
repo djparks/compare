@@ -1,0 +1,16 @@
+Gibberish
+1
+2
+5
+4
+alpha
+beta
+gamma
+delta
+epsilon
+zeta
+eta
+THETA
+theta-and-a-half
+kappa
+lambda
