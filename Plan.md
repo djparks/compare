@@ -1,109 +1,263 @@
 # Plan: A Beyond Compare-Style Diff Tool in Go
 
-I wrote this plan from my own knowledge of Beyond Compare's features and the Go ecosystem. I didn't search for sources. Check library versions and APIs before you commit to them.
+This plan is based on general knowledge of Beyond Compare (BC) 4/5 and the Go ecosystem, plus a quick check of Scooter Software's feature pages. Check library versions and APIs before you commit to them.
+
+Tags used in this revision:
+- *(new)*: added in review
+- *(moved)*: relocated from another phase
+- *(split)*: one step broken into several smaller ones
+
+## Review Notes
+
+### Structural changes
+
+- **Added Phase 0 (skeleton and headless CLI).** The diff engine is easier to verify from the command line, for example by printing a unified diff, before any GUI exists. It also gives you `git difftool`-style use early.
+- **Moved the UI items out of Phase 1.** Tabs, drag and drop, and the home screen now live in a new "App Shell" phase. Phase 1 is now pure, testable engine code.
+- **Added the anchor/region data model to Phase 1.** The old "Main risk" note said to settle it in Phase 1, but Phase 1 had no step for it.
+- **Moved virtualization and large-file handling earlier.** If the file view isn't built around virtualized rows from day one, Phase 8 becomes a rewrite.
+- **Moved binary detection to Phase 1.** The engine has to refuse, or reroute, binary files before the text view ever sees them. The hex view stays later.
+- **Split the folder compare phase** into a headless scan/compare engine and a UI. The engine can be tested without a GUI.
+- **Split manual editing (old 2.5)** into buffer, undo, re-diff, and save steps. It was the largest single step in the plan.
+
+### Beyond Compare features the original plan was missing
+
+| BC feature | Where it is now |
+|---|---|
+| Important vs. unimportant differences (grammar rules such as comments and whitespace are shown but de-emphasized) | Phase 7 |
+| Per-file-type rules / "file formats" (`*.go` → Go rules, `*.csv` → table) | Phase 7 |
+| Replacements (treat `foo` as equal to `bar`) | Phase 7 |
+| Line details pane (the current line pair stacked with char-level highlights) | Phase 3 |
+| Show all / differences only / context (± N lines) view filter | Phase 3 |
+| Swap sides, refresh (F5), read-only toggle | Phase 3 |
+| Folder Sync (update left/right, mirror, preview before apply) | Phase 6 |
+| Timestamp tolerance (2 s for FAT, ignore whole-hour DST/time-zone offsets) | Phase 5 |
+| Align With in **folder** compare (pair differently named files) | Phase 5 |
+| Flatten folders / ignore folder structure | Phase 5 |
+| Compare reports (HTML, text, patch) | Phase 9 |
+| Text Merge (3-way with conflict resolution) | Phase 9, BC Pro feature |
+| Table compare (CSV/TSV with key columns), image compare | Phase 9 |
+| Clipboard compare | Phase 9 |
+| Shell integration ("Select left side for compare") | Phase 9 |
+| Scripting / automation | Phase 9 |
+| Remote sources (FTP/SFTP, cloud) | Phase 9, low priority |
+| Auto-saved sessions (BC remembers unsaved sessions) | Phase 8 |
+
+### Things to verify
+
+- **"Isolate" (Phase 4), confirmed from BC screenshots.** Isolate is the opposite of Align With. It **breaks an incorrect pairing**. In the example, left `3` was paired against right `5` as one "changed" row. After Isolate on left `3`, the view shows two rows instead: left `3` as left-only with a hatched filler on the right, then right `5` as right-only with a filler on the left. It is a per-line constraint that says "never pair this line with anything", not a region with its own sub-diff.
+- **Wails version:** Wails v2 is stable. v3 has been in alpha/beta for a long time. Pick one deliberately.
+- **Editor component:** CodeMirror 6 (`@codemirror/merge`) and Monaco (`DiffEditor`) both include their own diff engines. Use them as **renderers** fed by your Go engine. If you use their built-in diff, Align With, Isolate, and ignore rules will fight the component. Rendering filler rows for alignment is easier in CodeMirror, through block widgets, than in Monaco, through view zones. Prototype this before committing (see Phase 0.5).
 
 ## Recommended Stack
 
-- **GUI:** Fyne is pure Go and cross-platform, but its custom text editing and scrolling are limited. Gio gives you more rendering control, with more work. Wails (Go backend with a web frontend, such as Monaco or CodeMirror) is the fastest route to a good text editor and synced scrolling. For a "simpler" tool, I recommend **Wails**. Fyne is the pure-Go alternative.
-- **Diff:** Implement Myers diff yourself or use `sergi/go-diff`. Add a line-level pass, then a word or character pass inside changed lines.
+- **GUI:** I recommend **Wails** with CodeMirror 6. It is the fastest route to a good editor and synced scrolling. Fyne is pure Go but weak at custom text editing. Gio gives full rendering control, at the cost of a lot more work.
+- **Diff:** Write your own **Myers** implementation, then add **histogram or patience** diff as an option. Git uses these because they produce more readable hunks on code. `sergi/go-diff` is character-oriented (diff-match-patch) and awkward for line diffs. Use the line pass first, then a word or character pass inside changed lines. *(new)*
+- **Encodings:** `golang.org/x/text/encoding` (UTF-16 and legacy code pages) plus BOM sniffing. *(new)*
 - **Persistence:** JSON session files under `os.UserConfigDir()`.
 - **File watching:** `fsnotify`.
-- **Testing:** Go's `testing` package with golden files.
+- **Hashing (folder compare):** `crypto/sha256`, or `xxhash` for speed. Prefer a direct byte comparison when only two files are involved. *(new)*
+- **Testing:** Go's `testing` package with golden files, plus fuzz tests (`go test -fuzz`) for the diff engine. *(new)*
 
 ## Suggested Layout
 
 ```
-/cmd/gocompare        main entry
-/internal/diff        line/word diff, alignment, moves
-/internal/fsx         folder walking, compare, copy
-/internal/session     save/load sessions
+/cmd/gocompare        main entry (GUI + CLI subcommands)
+/internal/diff        line/word diff, alignment, anchors, moves
+/internal/textio      load/save, encoding + line-ending detection, binary sniffing   (new)
+/internal/rules       compare options, ignore rules, replacements, file-type rules    (new)
+/internal/fsx         folder walking, compare, copy, sync
+/internal/session     save/load sessions, schema migrations
 /internal/editor      buffer, undo/redo, save
-/internal/ui          views, or Wails frontend
+/internal/report      unified diff / HTML report output                               (new)
+/internal/ui          Wails bindings (Go side)
+/frontend             Wails web frontend (CodeMirror)                                 (new)
 /testdata
 ```
+
+## Phase 0: Skeleton and Headless CLI *(new)*
+
+1. Create the Go module (done: Go 1.24.13), the `cmd/gocompare` entry point, and a Makefile or Taskfile.
+2. Set up CI: `go vet`, `staticcheck` or `golangci-lint`, and `go test -race`.
+3. Add `gocompare diff left right` to print a unified diff to stdout, with an exit code of 0 for identical files, 1 for differences, and 2 for errors. This drives engine development before any UI exists.
+4. Add `gocompare diff --json` to dump `[]AlignedRow`. It's useful for golden tests and for debugging the UI later.
+5. **Spike:** build a throwaway Wails + CodeMirror page that renders two panes from Go-supplied aligned rows, with filler rows and synced scrolling. This settles the riskiest UI question early.
 
 ## Phase 1: Core Engine (Priority)
 
 1. Define the data model: `Line`, `Hunk`, `DiffResult`, and `AlignedRow {Left *Line, Right *Line, Kind}`. Kinds are same, changed, left-only, and right-only.
-2. Implement line diff with Myers, normalizing line endings and encodings (UTF-8, UTF-16, BOM).
-3. Implement intra-line diff (word or character) for changed rows.
-4. Build the aligned-row generator. It pads the shorter side with blank filler rows so left and right stay in step. This is the basis for matched scrolling.
-5. Add compare options: ignore whitespace, ignore case, ignore blank lines, and ignore line endings.
-6. Add unit tests with fixtures and benchmarks on large files.
-7. Tab or multi-session UI.
-8. Drag and drop of files and folders.
+2. Define the **constraint model** now, even though the UI comes in Phase 4. The diff entry point takes these as input: `Diff(left, right, opts, constraints)`. *(new)*
+   - `Anchor{LeftLine, RightLine}` (Align With) forces two lines onto the same row.
+   - `Isolation{Side, LineRange}` (Isolate) forces lines to never be paired, so they always render as left-only or right-only rows.
+3. **Text loading** *(split from old 1.2)*:
+   1. Detect the BOM and encoding (UTF-8, UTF-16 LE/BE, with a fallback to a configurable legacy encoding).
+   2. Detect the line ending per file (LF, CRLF, CR, or mixed), and keep it so saving round-trips the file unchanged.
+   3. Detect binary files (NUL bytes or invalid UTF-8 ratio in the first 8 KB) and return a typed error so the caller can route to a binary/hex compare. *(moved from Phase 7)*
+4. Implement line diff with Myers, working on normalized line keys (hashed or interned) rather than raw strings.
+5. Add histogram or patience diff as an alternative algorithm behind the same interface. *(new)*
+6. Implement intra-line diff (word or character) for changed rows. Cap the work on very long lines.
+7. Build the aligned-row generator. It pads the shorter side with blank filler rows so left and right stay in step. This is the basis for matched scrolling.
+8. Pair changed lines inside a hunk. When a hunk has 3 deletions and 2 additions, decide which lines sit opposite each other. Start simple by pairing in order. Phase 7 adds similarity scoring. *(new)*
+   - Isolated lines are skipped by the pairing step. Emit them as unpaired rows, with left-only rows before right-only rows, as BC does. This step is where Isolate is implemented, so build it with that hook from the start.
+9. Add compare options: ignore whitespace (leading, trailing, all), ignore case, ignore blank lines, and ignore line endings. Implement these as a normalization step that produces the comparison key, while the original text is kept for display.
+10. Add unit tests with fixtures, golden files, a fuzz test (diff → apply → must reproduce the right side), and benchmarks on 10 MB / 1 M-line files.
 
-## Phase 2: File Compare View (Priority)
+## Phase 2: App Shell *(new, items moved from Phase 1 and Phase 6)*
 
-1. Build a side-by-side layout with line numbers, a gutter, and color-coded rows.
-2. **Synced scrolling.** Both panes scroll from the same aligned-row index, so matching lines stay level. Add a center or overview map that shows diff locations.
-3. Add next and previous difference navigation (F7/F8 or similar) with a status bar showing "diff 3 of 17".
-4. **Copy left or right.** Provide per-hunk arrows in the gutter, plus "copy selected hunk" and "copy all" commands.
-5. **Manual editing.** Make both panes editable. Re-diff incrementally after each edit with a debounce. Add undo/redo, save, save as, and a dirty indicator.
-6. **Text copy and paste.** Use standard selection, clipboard, and cut/copy/paste. Also add "paste to replace side".
-7. Detect external file changes and prompt the user to reload.
+1. Build the main window with tabs, so several compares can be open at once. *(moved)*
+2. Add a home screen listing new compare types (text, folder) and recent/saved sessions. *(moved)*
+3. Add drag and drop of files and folders onto the home screen, a tab, or a single pane. *(moved)*
+4. Add an open dialog with path history and a browse button per side.
+5. Add command-line launch: `gocompare left right` opens the GUI and picks file or folder mode automatically. *(moved from Phase 6)*
+6. Add a settings store (theme, font, default options) separate from sessions.
 
-## Phase 3: Align With and Isolate (Priority)
+## Phase 3: File Compare View (Priority)
+
+1. Build a side-by-side layout with line numbers, a gutter, and color-coded rows. **Virtualize rows from the start**, so only visible rows are rendered. *(moved from Phase 8)*
+2. **Synced scrolling.** Both panes scroll from the same aligned-row index, so matching lines stay level. Synchronize horizontal scrolling too.
+3. Add an overview map (thumbnail) that shows diff locations and can be clicked to jump. *(split from old 2.2)*
+4. Add next and previous difference navigation (F7/F8 or similar) with a status bar showing "diff 3 of 17". Also add first and last difference.
+5. **Line details pane:** show the current left and right lines stacked, with character-level highlights. This is one of the most-used BC features for long lines. *(new)*
+6. **View filter:** show all, differences only, or differences with N lines of context. Collapse identical sections. *(new)*
+7. **Copy left or right.** Provide per-hunk arrows in the gutter, plus "copy selected hunk" and "copy all" commands. Each copy is a single undo step.
+8. **Manual editing** *(split from old 2.5)*:
+   1. Build an editable buffer per side (a piece table or rope if needed for large files).
+   2. Add undo/redo per side, covering both typing and copy-hunk operations.
+   3. Re-diff after edits with a debounce of about 300 ms. Start with a full re-diff and keep the view position stable. Make it incremental only if benchmarks show it's needed.
+   4. Add save, save as, a dirty indicator, a "save before close" prompt, and preservation of the original encoding and line endings.
+9. **Text copy and paste.** Use standard selection, clipboard, and cut/copy/paste. Also add "paste to replace side".
+10. Add swap sides, refresh/rescan (F5), and a per-side read-only toggle. *(new)*
+11. Add a toggle for word wrap, with alignment kept when wrapped lines span several visual rows. *(new; BC 5 added this)*
+12. Add a toggle for showing whitespace characters and tabs, plus a tab width setting. *(new)*
+13. **Toolbar view filters, matching BC:** All, Diffs, Same, Context, and Minor (Minor toggles whether unimportant differences count as differences; it needs Phase 7.3). *(new, from BC screenshot)*
+14. Add a per-side **file info bar** showing modified time, size, the file format/rule in use (a dropdown, BC's "Everything Else"), the encoding, and the line endings. Each value can be changed from there. *(new, from BC screenshot)*
+15. **Context menu on a line** *(new, from BC screenshot)*:
+    - Align With… (Phase 4)
+    - Isolate (Phase 4)
+    - Replacement… (Phase 7.6)
+    - Copy to Right/Left (the whole section)
+    - Copy **Line** to Right/Left (only the current line)
+    - Increase Indent / Decrease Indent
+16. Detect external file changes with `fsnotify` and prompt the user to reload. Handle editors that save by writing a temp file and renaming it over the original. *(expanded)*
+
+## Phase 4: Align With and Isolate (Priority)
 
 These are the features that make the tool smart, so budget extra time for them.
 
 1. **Align With…** Right-click a line on one side, then right-click a line on the other and choose "Align with…". Store the pair as a user-defined anchor `(leftLine, rightLine)`.
-2. Split the diff at each anchor. Diff the segments between anchors independently, then stitch the aligned rows back together. Allow multiple anchors, plus a "Clear alignments" command.
-3. **Isolate.** Right-click a selection and choose "Isolate". Pull the selected lines out of the main diff as a separate region. Compare that region against its counterpart, or against the other side's chosen selection, and treat the rest of the file as independent segments.
-4. Show anchors and isolated regions visually with markers and a distinct color. Persist both in the session.
-5. Test the edge cases: overlapping anchors, anchors that cross each other (reject or warn), and edits that shift anchored lines.
+2. Split the diff at each anchor. Diff the segments between anchors independently, then stitch the aligned rows back together. *(split from old 3.2)*
+3. Allow multiple anchors, plus "Remove this alignment" and "Clear alignments" commands. *(split)*
+4. Support aligning a multi-line selection against a multi-line selection, as BC 5's Text Merge does. *(new)*
+5. **Isolate** *(rewritten to match BC)*. Right-click a line or selection on one side and choose "Isolate". The selected lines are removed from any changed-row pairing:
+   1. The selected line becomes a one-sided row with a hatched filler opposite it.
+   2. Its former partner on the other side also becomes one-sided, because a pair can't exist with one member.
+   3. Lines that were *equal* are unaffected unless explicitly isolated. Decide whether isolating an equal line is allowed, or whether Isolate is only enabled on changed rows (check BC's behavior).
+   4. Isolate takes effect immediately with no second click, unlike Align With, which needs a line picked on each side.
+6. Add "Remove isolation" / "Remove alignment" on the marked line, plus a single "Clear all alignments and isolations" command. *(new)*
+7. Show anchors and isolations visually. BC shows a gutter marker (the bracket next to the isolated line) and hatched filler rows. *(expanded)*
+8. Persist both in the session. Store them by **line content plus a context hash**, not only by line number, so they survive external edits. *(expanded)*
+9. When lines are edited, shift anchors and isolations with the buffer. If a constrained line is deleted, drop the constraint and notify the user. *(split from old 3.5)*
+10. Test the edge cases:
+    - overlapping anchors
+    - anchors that cross each other (reject or warn)
+    - anchors on filler rows
+    - an anchor and an isolation on the same line (the newest wins, or reject)
+    - isolating a line in a hunk of three or more lines, where the remaining lines must re-pair
+    - edits that shift constrained lines
+    - golden tests that reproduce the `Gibberish/1/2/3/4` vs `Gibberish/1/2/5/4` example exactly
 
-## Phase 4: Folder Compare (Priority)
+## Phase 5: Folder Compare (Priority)
 
-1. Walk both trees concurrently with `filepath.WalkDir` and a worker pool.
+### 5a. Engine (headless) *(split)*
+
+1. Walk both trees concurrently with `filepath.WalkDir` and a worker pool. Make the walk cancellable with a `context.Context`.
 2. Classify each entry as identical, different, left-only, right-only, or newer/older.
-3. Compare by size and mtime first (quick). Offer a full content comparison using a hash or byte comparison on demand.
-4. Show a tree view with an expand/collapse icon, status columns, and filters (show only differences, only orphans, and so on).
-5. Add copy left, copy right, and copy to... for files and folders, with confirmation, overwrite prompts, and a progress/cancel dialog.
-6. Double-click a file to open the file compare view.
-7. Add include and exclude patterns (`*.go`, `node_modules`, `.git`) and symlink handling.
-8. Add delete, rename, and "make folder" operations.
+3. Offer several compare methods, chosen per session *(expanded)*:
+   1. Quick: size and mtime.
+   2. Mtime **tolerance** (for example ±2 s for FAT/exFAT) and an option to ignore exact whole-hour offsets caused by DST or time zones. *(new)*
+   3. Content: byte-by-byte on demand, or by hash.
+   4. Rules-based: run the text engine with the session's ignore options, so files that differ only in whitespace show as "unimportant". *(new)*
+4. Add include and exclude patterns (`*.go`, `node_modules`, `.git`) and optional `.gitignore` support. *(expanded)*
+5. Handle symlinks with a choice of follow, compare the link target string, or skip. Detect cycles. *(expanded)*
+6. Handle case-insensitive filesystems (macOS and Windows) when pairing names. *(new)*
+7. Add **Align With** for folders: pair `foo_v1.txt` with `foo_v2.txt` manually. Persist the pair in the session. *(new)*
+8. Add a flatten option to ignore folder structure and match by filename only. *(new)*
 
-## Phase 5: Sessions (Priority)
+### 5b. UI
 
-1. Define the `Session` JSON schema: type (file or folder), left path, right path, options, filters, alignment anchors, isolated regions, and the name and timestamp.
-2. Build a session manager with save, save as, rename, delete, and a recent list.
-3. Add a home screen listing saved sessions. Add a command-line `gocompare --session name` and `gocompare left right`.
-4. Version the schema so older sessions still load.
+1. Show a tree view with expand/collapse, status columns (size, mtime, status), and per-folder roll-up status. *(expanded)*
+2. Add filters: show all, differences only, orphans only, same only, newer left, and newer right.
+3. Double-click a file to open the file compare view in a new tab. Route binary files to the binary view.
+4. Add copy left, copy right, and copy to... for files and folders, with confirmation, overwrite prompts, and a progress/cancel dialog.
+5. Add delete (to the system trash where possible), rename, "make folder", and touch (set mtime). *(expanded)*
+6. Update the result incrementally after operations, instead of rescanning the whole tree. *(new)*
 
-## Phase 6: Smart Compare
+## Phase 6: Folder Sync *(new; this is a separate session type in BC)*
+
+1. Add sync modes: update left → right, update right → left, update both, and mirror (with deletes).
+2. Show a **preview/dry-run** of the planned actions before applying them. Require this for mirror mode.
+3. Add options: delete to trash vs. permanent delete, copy empty folders, and preserve timestamps and permissions.
+4. Write an action log and summarize the results. Keep going on errors and report them at the end.
+
+## Phase 7: Smart Compare and Rules
 
 1. Detect moved blocks (lines that appear in both files but in a different order) and mark them differently.
-2. Add fuzzy line matching, using similarity scoring to pair changed lines inside a hunk instead of treating them as delete+add.
-3. Apply a language-aware option that ignores comments or whitespace.
-4. Handle binary files by detecting them and comparing bytes, with a hex view as a later step.
-5. Add a "ignore patterns" regex setting, such as timestamps and IDs.
+2. Add fuzzy line matching, using similarity scoring to pair changed lines inside a hunk instead of treating them as delete+add. This replaces the simple pairing from Phase 1.8.
+3. Add **important vs. unimportant differences.** Classify text as comments, strings, or whitespace using per-language grammar. Show unimportant differences in a muted color and let navigation skip them. *(new; core BC concept)*
+4. Add **file-type rules**: map glob → rule set (grammar, ignore options, tab width, encoding). Ship a small built-in set (Go, JS/TS, Python, JSON, XML, CSV). *(new)*
+5. Add an "ignore patterns" regex setting, such as timestamps and IDs.
+6. Add **replacements**: treat `regexA` on the left as equal to `regexB` on the right (for example, renamed identifiers). *(new)*
+7. Handle binary files with a byte compare and a hex side-by-side view. *(detection moved to Phase 1.3)*
+8. Add optional external converters: run a command (for example `pdftotext`) to turn a file into text before comparing. *(new)*
 
-## Phase 7: Optional Extras (Edit This List)
+## Phase 8: Sessions (Priority)
 
-- Syntax highlighting (chroma).
+1. Define the `Session` JSON schema: type (file, folder, or sync), left path, right path, options, rules, filters, alignment anchors, isolations, folder alignments, and the name and timestamp. *(expanded)*
+2. Build a session manager with save, save as, rename, delete, a recent list, and optional folders/groups for saved sessions. *(expanded)*
+3. **Auto-save** unnamed sessions to "recent", so reopening a pair restores its options and anchors. *(new; BC does this)*
+4. Add `gocompare --session name` on the command line. (`gocompare left right` moved to Phase 2.)
+5. Version the schema and write migration functions so older sessions still load. Add a golden test for each schema version.
+
+> **Note:** Sessions are listed after Folder Compare, but the schema is shared by every phase. Consider starting a minimal session (paths + options) in Phase 2 and extending it each phase.
+
+## Phase 9: Optional Extras (Edit This List)
+
+- Syntax highlighting (chroma on the Go side, or CodeMirror language modes on the frontend).
 - Find and replace, go to line, and bookmarks.
-- Export a diff report (HTML, unified diff, patch).
-- Git integration (`git difftool` setup).
-- Archive (zip/tar) compare.
-- Themes (dark and light), configurable fonts, and keyboard shortcut mapping.
+- Export a diff report (HTML, unified diff, patch), for both text and folder compares.
+- Git integration: `git difftool` / `git mergetool` setup instructions and a `--wait` flag so git blocks until the tab closes.
+- **3-way Text Merge** (left / base / right → output) with conflict navigation and resolution. This is a large feature and a BC Pro feature. *(new)*
+- Archive (zip/tar) compare, treating archives as folders.
+- **Table compare** for CSV/TSV with key columns, so rows are matched by key instead of position. *(new)*
+- **Image compare** with side-by-side, overlay, and pixel-difference views. *(new)*
+- **Clipboard compare**: diff the clipboard against a pane or against a previous clipboard. *(new)*
+- **Shell integration**: Finder/Explorer "Select left side" / "Compare to left" menu items. *(new)*
+- **Scripting/automation**: a batch mode that runs compares and writes reports, for CI. *(new)*
+- Remote sources: SFTP, FTP, S3, and similar. *(new, low priority)*
+- Themes (dark and light), configurable fonts, and keyboard shortcut mapping (with a BC-compatible preset).
 
-## Phase 8: Polish and Release
+## Phase 10: Polish and Release
 
-1. Handle large files by virtualizing the row rendering and memory-mapping where useful.
-2. Write integration tests and UI smoke tests.
-3. Build for Windows, macOS, and Linux with GoReleaser.
-4. Write documentation with a shortcut cheat sheet.
+1. Run large-file performance passes: profile, memory-map where useful, and cap intra-line diff on huge lines. (Virtualization moved to Phase 3.1.)
+2. Write integration tests and UI smoke tests (Wails + Playwright, or similar).
+3. Set up accessibility basics: keyboard-only operation and colors that don't rely on red/green alone (offer a color-blind palette). *(new)*
+4. Build for Windows, macOS, and Linux with GoReleaser. Add macOS code signing/notarization and a Windows installer. *(expanded)*
+5. Write documentation with a shortcut cheat sheet.
 
 ## Suggested Milestones
 
 | Milestone | Contents | Result |
 |---|---|---|
-| M1 | Phases 1–2 | Usable file diff and editor |
-| M2 | Phase 3 | Align With and Isolate working |
-| M3 | Phases 4–5 | Folder compare and sessions |
-| M4 | Phases 6–8 | Smart compare and release |
+| M0 | Phase 0 | CLI diff working; Wails rendering spike validated |
+| M1 | Phases 1–3 | Usable file diff and editor in a tabbed app |
+| M2 | Phase 4 | Align With and Isolate working |
+| M3 | Phases 5–6 + minimal Phase 8 | Folder compare, sync, and sessions |
+| M4 | Phase 7 + rest of Phase 8 | Rules, unimportant differences, and full sessions |
+| M5 | Phases 9–10 | Extras and release |
 
-**Main risk:** The design of anchors and isolation affects the diff engine, the view model, and the session format. Settle that data model in Phase 1, even though you build the UI for it in Phase 3. Otherwise you'll have to rework the engine later.
+## Risks
 
-Edit the list freely. When you're ready, tell me which phase to start on and I can draft the Go types and the Myers diff package.
+1. **Constraint model (anchors and isolations).** It affects the diff engine, the view model, and the session format. Settle it in Phase 1.2, even though you build the UI for it in Phase 4. Otherwise you'll have to rework the engine later.
+2. **Editor component vs. your own engine.** *(new)* If the frontend editor insists on computing its own diff or can't render filler rows cleanly, synced scrolling and alignment both break. That's why the Phase 0.5 spike exists.
+3. **Go ↔ frontend data volume.** *(new)* Sending a million aligned rows over the Wails bridge is slow. Send viewport-sized windows of rows plus a compact diff map for the overview.
+4. **Unimportant-difference classification.** *(new)* Per-language grammar can grow without end. Start with a regex-based tokenizer per language, not full parsers.
+5. **Destructive folder operations.** *(new)* Sync and delete can lose data. Default to the trash and require a preview for mirror mode.
