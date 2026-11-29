@@ -30,6 +30,8 @@ I wrote this plan from my own knowledge of Beyond Compare's features and the Go 
 4. Build the aligned-row generator. It pads the shorter side with blank filler rows so left and right stay in step. This is the basis for matched scrolling.
 5. Add compare options: ignore whitespace, ignore case, ignore blank lines, and ignore line endings.
 6. Add unit tests with fixtures and benchmarks on large files.
+7. Tab or multi-session UI.
+8. Drag and drop of files and folders.
 
 ## Phase 2: File Compare View (Priority)
 
@@ -85,8 +87,6 @@ These are the features that make the tool smart, so budget extra time for them.
 - Git integration (`git difftool` setup).
 - Archive (zip/tar) compare.
 - Themes (dark and light), configurable fonts, and keyboard shortcut mapping.
-- Tab or multi-session UI.
-- Drag and drop of files and folders.
 
 ## Phase 8: Polish and Release
 
