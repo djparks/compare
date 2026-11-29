@@ -22,6 +22,22 @@ func runDiff(args []string, stdout, stderr io.Writer) int {
 	fs.SetOutput(stderr)
 	context := fs.Int("U", 3, "number of `lines` of unified context")
 	asJSON := fs.Bool("json", false, "print aligned rows as JSON instead of a unified diff")
+	alg := diff.Myers
+	intraline := "word"
+	fs.Func("intraline", "with -json, highlight changes inside lines by `unit`: word (default), char or none", func(s string) error {
+		if s != "none" {
+			if _, err := diff.ParseGranularity(s); err != nil {
+				return err
+			}
+		}
+		intraline = s
+		return nil
+	})
+	fs.Func("diff-algorithm", "line matching `algorithm`: myers (minimal, like diff) or histogram (like git --histogram; often more readable)", func(s string) error {
+		var err error
+		alg, err = diff.ParseAlgorithm(s)
+		return err
+	})
 
 	// Compare options. Short names follow GNU diff where one exists.
 	var opts rules.Options
@@ -82,7 +98,7 @@ func runDiff(args []string, stdout, stderr io.Writer) int {
 	}
 
 	leftIn, rightIn := rules.Input(left, opts), rules.Input(right, opts)
-	ops, err := diff.Compare(leftIn, rightIn, &cons)
+	ops, err := diff.Compare(leftIn, rightIn, diff.Options{Algorithm: alg, Constraints: &cons})
 	if err != nil {
 		fmt.Fprintf(stderr, "gocompare: %v\n", err)
 		return exitError
@@ -95,11 +111,16 @@ func runDiff(args []string, stdout, stderr io.Writer) int {
 	}
 
 	if *asJSON {
+		rows := diff.AlignWith(ops, left.Lines, right.Lines, &cons)
+		if g, err := diff.ParseGranularity(intraline); err == nil {
+			diff.AddIntraline(rows, g)
+		}
 		out := jsonResult{
 			Left:      textSide(left),
 			Right:     textSide(right),
 			Identical: code == exitSame,
-			Rows:      diff.AlignWith(ops, left.Lines, right.Lines, &cons),
+			Rows:      rows,
+			Hunks:     diff.Hunks(rows),
 		}
 		if err := writeJSON(stdout, out); err != nil {
 			fmt.Fprintf(stderr, "gocompare: %v\n", err)
@@ -213,6 +234,7 @@ type jsonResult struct {
 	Right     jsonSide          `json:"right"`
 	Identical bool              `json:"identical"`
 	Rows      []diff.AlignedRow `json:"rows,omitempty"`
+	Hunks     []diff.Hunk       `json:"hunks,omitempty"`
 }
 
 func writeJSON(w io.Writer, v any) error {

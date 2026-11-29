@@ -136,7 +136,34 @@ Tags used in this revision:
   - **Unimportant rows:** `AlignedRow.Unimportant` marks ignored differences (same rows whose text differs, and skipped blank lines), ready for the Phase 3 "Minor" toggle.
   - **Deliberate differences from `diff`:** `-B` ignores blank lines while matching, which is BC behavior. macOS `diff -B` only hides hunks made entirely of blank-line changes. Every output still applies cleanly with `patch`.
   - **Limitation:** unified output can't represent bare-CR line endings, because patch splits on LF only. Hunks touching CR-terminated lines won't apply. LF and CRLF files are fine.
-- **Next:** 1.5 (patience/histogram diff, which would also give more readable ties, e.g. `-b` matching `}` rather than a blank line), 1.6 (intra-line diff), and 1.10 (10 MB / 1M-line benchmarks).
+- **1.1 done (2026-11-29).** `diff.Hunk` and `diff.Hunks(rows)` group differing rows for "diff 3 of 17" navigation. A hunk is `Unimportant` when every row in it is, so the Minor toggle can skip it. The "DiffResult" is the trio ops / rows / hunks, plus `rules.SameContent` for "identical?".
+- **1.5 done (2026-11-29).** Histogram diff (`diff.Histogram`, after JGit), with a Myers fallback for regions without a rare common line. CLI: `-diff-algorithm histogram`.
+  - On the `-b` readability case it keeps `}` matched where Myers matched a blank line.
+  - It isn't always minimal, so tests check correctness rather than minimality: random cases (including with constraints and skipped lines) and the fuzzer.
+  - Its first version used Go maps per region and allocated 8.7 GB on the stress benchmark. Flat reusable arrays cut that to 180 MB and the time 20×.
+- **1.6 done (2026-11-29).** `diff.Intraline` / `AddIntraline` fill `AlignedRow.LeftSpans/RightSpans` with the changed parts of each line, at word or char granularity (CLI: `-json -intraline word|char|none`).
+  - Changes separated only by whitespace merge into one span.
+  - Line pairs over 10 KB or 2,000 tokens are highlighted whole.
+  - Spans are UTF-8 byte offsets; **the Phase 3 view must convert them to UTF-16 offsets for CodeMirror**.
+  - Unimportant same rows get spans too, showing what was ignored.
+- **1.10 done (2026-11-29).** `make bench-large` runs the whole pipeline on a 1M-line, 12 MB file:
+
+  | Stage | 1% edits | ~20k change blocks |
+  |---|---|---|
+  | decode (per file) | 17 ms | 19 ms |
+  | keys: exact / ignore case+space+blank | 17 / 144 ms | 18 / 170 ms |
+  | diff: Myers | 536 ms | 4.8 s |
+  | diff: histogram | 152 ms | 355 ms |
+  | align + intra-line + hunks | 35 ms | 40 ms |
+
+  With histogram, comparing two 1M-line files takes about 0.25–0.45 s in total.
+
+**Phase 1 is complete (2026-11-29).** Notes for later phases:
+- **Recommendation: make histogram the GUI default** (readability and speed). Keep Myers as the CLI default for `diff` compatibility.
+- **Myers is slow on huge files with thousands of change blocks** (4.8 s at 1M lines / 20k blocks), because its cost grows with the edit distance. If that matters in practice, add GNU diff's "too expensive" heuristic, or split on unique-line anchors first.
+- **Slider heuristic:** when a block can slide (e.g. which `}` an inserted function claims), neither algorithm picks the indentation-friendly position. Git's `--indent-heuristic` is the model. Candidate for Phase 7.
+- **Pairing:** in-order pairing still mismatches lines inside a hunk (e.g. `iota`→`theta-and-a-half` in the test fixtures). Phase 7.2 similarity pairing plugs into `pairInOrder`.
+- **`rules` key generation with ignore options** is the slowest per-line step (144 ms per 1M lines, mostly Unicode case folding). Fine for now.
 
 ## Phase 2: App Shell *(new, items moved from Phase 1 and Phase 6)*
 

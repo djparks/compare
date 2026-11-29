@@ -2,7 +2,7 @@ BINARY  := bin/gocompare
 VERSION ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
 LDFLAGS := -X main.version=$(VERSION)
 
-.PHONY: all build test race fuzz bench vet fmt lint check golden spike spike-build clean
+.PHONY: all build test race fuzz bench bench-large vet fmt lint check golden spike spike-build clean
 
 all: check build
 
@@ -20,6 +20,10 @@ fuzz:
 
 bench:
 	go test ./internal/diff -run '^$$' -bench . -benchmem
+
+# Whole pipeline on a 1M-line, 12 MB file (takes about a minute).
+bench-large:
+	go test ./cmd/gocompare -run '^$$' -bench Large -benchmem -benchtime 3x
 
 vet:
 	go vet ./...

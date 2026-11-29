@@ -56,6 +56,10 @@ type AlignedRow struct {
 	// left-only/right-only row for a skipped line (e.g. a blank line). Views
 	// show these muted, and difference navigation can skip them.
 	Unimportant bool `json:"unimportant,omitempty"`
+	// LeftSpans and RightSpans mark the differing parts of each side's text
+	// (see AddIntraline). Empty until filled.
+	LeftSpans  []Span `json:"leftSpans,omitempty"`
+	RightSpans []Span `json:"rightSpans,omitempty"`
 }
 
 // Align turns an edit script into aligned rows. left and right hold the

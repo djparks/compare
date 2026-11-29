@@ -34,6 +34,12 @@ func TestDiffExitCodes(t *testing.T) {
 		{"bad isolate side", []string{"diff", "-isolate", "middle:4", td + "/left.txt", td + "/right.txt"}, exitError},
 		{"bad isolate range", []string{"diff", "-isolate", "left:5-2", td + "/left.txt", td + "/right.txt"}, exitError},
 		{"anchored and isolated", []string{"diff", "-align", "4:4", "-isolate", "left:4", td + "/left.txt", td + "/right.txt"}, exitError},
+		{"histogram", []string{"diff", "-diff-algorithm", "histogram", td + "/left.txt", td + "/right.txt"}, exitDiffer},
+		{"histogram identical", []string{"diff", "-diff-algorithm", "histogram", td + "/left.txt", td + "/left.txt"}, exitSame},
+		{"unknown algorithm", []string{"diff", "-diff-algorithm", "patience", td + "/left.txt", td + "/right.txt"}, exitError},
+		{"intraline char", []string{"diff", "-json", "-intraline", "char", td + "/left.txt", td + "/right.txt"}, exitDiffer},
+		{"intraline none", []string{"diff", "-json", "-intraline", "none", td + "/left.txt", td + "/right.txt"}, exitDiffer},
+		{"unknown intraline", []string{"diff", "-intraline", "line", td + "/left.txt", td + "/right.txt"}, exitError},
 		{"help", []string{"help"}, exitSame},
 		{"version", []string{"version"}, exitSame},
 	}

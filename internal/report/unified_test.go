@@ -155,7 +155,7 @@ func TestWriteUnifiedMinor(t *testing.T) {
 	b := side("b", "1,,2,3,4,5,6,7,8,9,y", true)
 	skipB := make([]bool, len(b.Lines))
 	skipB[1] = true
-	ops, err := diff.Compare(diff.Input{Keys: a.Lines}, diff.Input{Keys: b.Lines, Skip: skipB}, nil)
+	ops, err := diff.Compare(diff.Input{Keys: a.Lines}, diff.Input{Keys: b.Lines, Skip: skipB}, diff.Options{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -169,7 +169,7 @@ func TestWriteUnifiedMinor(t *testing.T) {
 	}
 
 	// Only a minor change: nothing to print.
-	ops, _ = diff.Compare(diff.Input{Keys: a.Lines[:9]}, diff.Input{Keys: b.Lines[:10], Skip: skipB[:10]}, nil)
+	ops, _ = diff.Compare(diff.Input{Keys: a.Lines[:9]}, diff.Input{Keys: b.Lines[:10], Skip: skipB[:10]}, diff.Options{})
 	buf.Reset()
 	WriteUnified(&buf, a, b, ops, 3)
 	if buf.Len() != 0 {

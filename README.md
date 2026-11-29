@@ -33,6 +33,8 @@ bin/gocompare diff -json left.txt right.txt    # aligned rows as JSON
 bin/gocompare diff -align 13:14 left.txt right.txt        # Align With: left line 13 opposite right line 14
 bin/gocompare diff -isolate left:4 -json left.txt right.txt   # Isolate: never pair left line 4 (or left:4-6)
 bin/gocompare diff -i -b -B left.txt right.txt  # ignore case, whitespace changes, blank lines
+bin/gocompare diff -diff-algorithm histogram left.txt right.txt  # often more readable, and faster on big files
+bin/gocompare diff -json -intraline char left.txt right.txt      # rows with character-level highlights
 bin/gocompare help
 bin/gocompare diff -h                           # all flags
 ```
@@ -112,13 +114,15 @@ verification checklist and frontend-only tests (`npm test`).
 | `make lint` | golangci-lint if installed, otherwise staticcheck |
 | `make fuzz` | Fuzz the diff engine for 30 s |
 | `make bench` | Diff engine benchmarks |
+| `make bench-large` | Whole pipeline on a 1M-line, 12 MB file |
 | `make golden` | Rewrite golden test files after an intended output change |
 
 ## Project layout
 
 ```
 cmd/gocompare      command-line entry point
-internal/diff      line diff (linear-space Myers), Align With / Isolate, aligned rows
+internal/diff      line diff (Myers, histogram), Align With / Isolate, aligned rows,
+                   intra-line highlights, hunks
 internal/textio    file loading and saving: encodings, line endings, binary detection
 internal/rules     compare options -> comparison keys (ignore case, whitespace, ...)
 internal/report    unified diff output

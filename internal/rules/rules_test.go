@@ -71,7 +71,7 @@ func rows(t *testing.T, left, right string, o Options) (bool, []string) {
 	t.Helper()
 	l, r := load(t, left), load(t, right)
 	li, ri := Input(l, o), Input(r, o)
-	ops, err := diff.Compare(li, ri, nil)
+	ops, err := diff.Compare(li, ri, diff.Options{})
 	if err != nil {
 		t.Fatal(err)
 	}

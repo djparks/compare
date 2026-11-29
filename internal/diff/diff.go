@@ -51,7 +51,7 @@ type Op struct {
 // of changes, all deletions come before all insertions, matching diff -u.
 func Lines(a, b []string) []Op {
 	ia, ib := intern(a, b)
-	return diffIDs(ia, ib)
+	return diffIDs(ia, ib, Myers)
 }
 
 // intern maps each distinct line to a small non-negative integer so the
@@ -75,9 +75,13 @@ func intern(a, b []string) ([]int, []int) {
 
 // diffIDs diffs two interned sequences and returns a normalized script with
 // positions relative to the start of a and b.
-func diffIDs(a, b []int) []Op {
+func diffIDs(a, b []int, alg Algorithm) []Op {
 	d := &differ{a: a, b: b, ops: make([]Op, 0, len(a)+len(b))}
-	d.compare(0, len(a), 0, len(b))
+	if alg == Histogram {
+		d.histogram(0, len(a), 0, len(b), 0)
+	} else {
+		d.compare(0, len(a), 0, len(b))
+	}
 	return normalize(d.ops)
 }
 
@@ -87,7 +91,8 @@ func diffIDs(a, b []int) []Op {
 type differ struct {
 	a, b []int
 	ops  []Op
-	v    []int // scratch for bisect: forward and reverse frontiers
+	v    []int       // scratch for bisect: forward and reverse frontiers
+	hist *histTables // scratch for histogram, allocated on first use
 }
 
 // compare appends the ops for a[a0:a1] versus b[b0:b1].

@@ -324,7 +324,8 @@ func TestSkipRandom(t *testing.T) {
 				}
 			}
 		}
-		ops, err := Compare(Input{a, skipA}, Input{b, skipB}, c)
+		alg := Algorithm(iter % 2) // alternate Myers and Histogram
+		ops, err := Compare(Input{a, skipA}, Input{b, skipB}, Options{Algorithm: alg, Constraints: c})
 		if err != nil {
 			t.Fatal(err)
 		}

@@ -155,7 +155,13 @@ func (c *Constraints) isolationMask(side Side, n int) []bool {
 // LinesWith is Lines with constraints applied. It returns an error if the
 // constraints are invalid for these inputs (see Constraints.Validate).
 func LinesWith(a, b []string, c *Constraints) ([]Op, error) {
-	return Compare(Input{Keys: a}, Input{Keys: b}, c)
+	return Compare(Input{Keys: a}, Input{Keys: b}, Options{Constraints: c})
+}
+
+// Options configure Compare. The zero value is a plain Myers diff.
+type Options struct {
+	Algorithm   Algorithm
+	Constraints *Constraints // user alignments and isolations; may be nil
 }
 
 // Input is one side of a comparison.
@@ -169,8 +175,8 @@ type Input struct {
 	Skip []bool
 }
 
-// Compare is the general entry point: Lines with constraints and skippable
-// lines. It returns an error if the constraints are invalid for these inputs
+// Compare is the general entry point: Lines with a choice of algorithm,
+// constraints and skippable lines. It returns an error if the constraints are invalid for these inputs
 // (see Constraints.Validate) or a Skip mask has the wrong length.
 //
 // Anchors split the inputs into independent segments that are diffed
@@ -178,7 +184,8 @@ type Input struct {
 // keys that match nothing, so they always come out as deletions or
 // insertions; AlignWith then keeps them unpaired. An isolated line is never
 // skipped.
-func Compare(left, right Input, c *Constraints) ([]Op, error) {
+func Compare(left, right Input, o Options) ([]Op, error) {
+	c := o.Constraints
 	a, b := left.Keys, right.Keys
 	if err := c.Validate(len(a), len(b)); err != nil {
 		return nil, err
@@ -189,7 +196,8 @@ func Compare(left, right Input, c *Constraints) ([]Op, error) {
 		}
 	}
 	if c.IsZero() && !anyTrue(left.Skip) && !anyTrue(right.Skip) {
-		return Lines(a, b), nil
+		ia, ib := intern(a, b)
+		return diffIDs(ia, ib, o.Algorithm), nil
 	}
 
 	ia, ib := intern(a, b)
@@ -207,7 +215,7 @@ func Compare(left, right Input, c *Constraints) ([]Op, error) {
 		}
 	}
 
-	s := segmenter{a: ia, b: ib, skipA: skipA, skipB: skipB, ops: make([]Op, 0, len(a)+len(b))}
+	s := segmenter{alg: o.Algorithm, a: ia, b: ib, skipA: skipA, skipB: skipB, ops: make([]Op, 0, len(a)+len(b))}
 	prevA, prevB := 0, 0
 	for _, an := range c.sortedAnchors() {
 		s.segment(prevA, an.Left, prevB, an.Right)
@@ -242,6 +250,7 @@ func cloneMask(mask []bool, n int) []bool {
 // segmenter diffs ranges of interned lines and appends ops with absolute
 // positions.
 type segmenter struct {
+	alg          Algorithm
 	a, b         []int
 	skipA, skipB []bool
 	ops          []Op
@@ -250,7 +259,7 @@ type segmenter struct {
 // segment appends the ops for a[a0:a1] versus b[b0:b1].
 func (s *segmenter) segment(a0, a1, b0, b1 int) {
 	if !anyTrue(s.skipA[a0:a1]) && !anyTrue(s.skipB[b0:b1]) {
-		s.appendShifted(diffIDs(s.a[a0:a1], s.b[b0:b1]), a0, b0, false)
+		s.appendShifted(diffIDs(s.a[a0:a1], s.b[b0:b1], s.alg), a0, b0, false)
 		return
 	}
 
@@ -274,11 +283,11 @@ func (s *segmenter) segment(a0, a1, b0, b1 int) {
 	// two blank lines) still match; the rest become Minor changes.
 	gap := func(toA, toB int) {
 		if ca < toA || cb < toB {
-			s.appendShifted(diffIDs(s.a[ca:toA], s.b[cb:toB]), ca, cb, true)
+			s.appendShifted(diffIDs(s.a[ca:toA], s.b[cb:toB], s.alg), ca, cb, true)
 		}
 		ca, cb = toA, toB
 	}
-	fops := diffIDs(va, vb)
+	fops := diffIDs(va, vb, s.alg)
 	for k, op := range fops {
 		// At the start of a change block, weave in the skipped lines before
 		// it on both sides at once, so blank lines in front of a change

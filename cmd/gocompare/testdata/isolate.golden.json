@@ -157,7 +157,19 @@
       "right": {
         "num": 13,
         "text": "THETA"
-      }
+      },
+      "leftSpans": [
+        {
+          "start": 0,
+          "end": 5
+        }
+      ],
+      "rightSpans": [
+        {
+          "start": 0,
+          "end": 5
+        }
+      ]
     },
     {
       "kind": "changed",
@@ -168,7 +180,19 @@
       "right": {
         "num": 14,
         "text": "theta-and-a-half"
-      }
+      },
+      "leftSpans": [
+        {
+          "start": 0,
+          "end": 4
+        }
+      ],
+      "rightSpans": [
+        {
+          "start": 0,
+          "end": 16
+        }
+      ]
     },
     {
       "kind": "same",
@@ -188,6 +212,20 @@
         "num": 16,
         "text": "lambda"
       }
+    }
+  ],
+  "hunks": [
+    {
+      "start": 3,
+      "end": 5
+    },
+    {
+      "start": 13,
+      "end": 15
+    },
+    {
+      "start": 16,
+      "end": 17
     }
   ]
 }

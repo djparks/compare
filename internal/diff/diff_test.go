@@ -151,7 +151,93 @@ func FuzzLines(f *testing.F) {
 			t.Skip()
 		}
 		apply(t, Lines(a, b), a, b)
+		ops, err := Compare(Input{Keys: a}, Input{Keys: b}, Options{Algorithm: Histogram})
+		if err != nil {
+			t.Fatal(err)
+		}
+		apply(t, ops, a, b)
 	})
+}
+
+// Histogram isn't always minimal, but its script must always reproduce both
+// inputs. Small alphabets make lots of repeated lines, which exercises the
+// fallback to Myers; larger ones exercise the anchoring.
+func TestHistogramRandom(t *testing.T) {
+	r := rand.New(rand.NewSource(4))
+	for iter := 0; iter < 3000; iter++ {
+		alphabet := []int{2, 5, 30, 200}[iter%4]
+		gen := func() []string {
+			s := make([]string, r.Intn(60))
+			for i := range s {
+				s[i] = fmt.Sprint(r.Intn(alphabet))
+			}
+			return s
+		}
+		a, b := gen(), gen()
+		ops, err := Compare(Input{Keys: a}, Input{Keys: b}, Options{Algorithm: Histogram})
+		if err != nil {
+			t.Fatal(err)
+		}
+		apply(t, ops, a, b)
+		// Never worse than replacing everything, and never "better" than minimal.
+		if n := editCount(ops); n > len(a)+len(b) || n < len(a)+len(b)-2*lcsLen(a, b) {
+			t.Fatalf("edit count %d out of range", n)
+		}
+	}
+}
+
+// Many repeats of the same line exceed maxChain, so histogram must fall back
+// to Myers rather than give up.
+func TestHistogramCommonLines(t *testing.T) {
+	a := make([]string, 300)
+	b := make([]string, 300)
+	for i := range a {
+		a[i], b[i] = "x", "x"
+	}
+	b[150] = "y"
+	ops, _ := Compare(Input{Keys: a}, Input{Keys: b}, Options{Algorithm: Histogram})
+	apply(t, ops, a, b)
+	if editCount(ops) != 2 {
+		t.Errorf("edits = %d, want 2", editCount(ops))
+	}
+}
+
+// The readability case found while testing "gocompare diff -b": two minimal
+// diffs exist, and Myers matches a blank line where histogram keeps the
+// closing brace matched, as diff(1) and git do. (Keys are already
+// whitespace-normalized, as rules.Input would produce for -b.)
+func TestHistogramReadability(t *testing.T) {
+	a := []string{"func Main() {", " x := 1", "", " y = 2", " return x+y", "}", "", "", "END", "zeta"}
+	b := []string{"func main() {", " x := 1", " y = 2", "", " return x + y", "}", "END", "Zeta"}
+	braceMatched := func(alg Algorithm) bool {
+		ops, err := Compare(Input{Keys: a}, Input{Keys: b}, Options{Algorithm: alg})
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, row := range Align(ops, a, b) {
+			if row.Kind == RowSame && row.Left.Text == "}" {
+				return true
+			}
+		}
+		return false
+	}
+	if !braceMatched(Histogram) {
+		t.Error("histogram: closing brace not matched")
+	}
+	if braceMatched(Myers) {
+		t.Log("Myers now matches the brace too; the readability example no longer distinguishes them")
+	}
+}
+
+func TestParseAlgorithm(t *testing.T) {
+	for _, alg := range []Algorithm{Myers, Histogram} {
+		if got, err := ParseAlgorithm(alg.String()); err != nil || got != alg {
+			t.Errorf("ParseAlgorithm(%q) = %v, %v", alg, got, err)
+		}
+	}
+	if _, err := ParseAlgorithm("patience"); err == nil {
+		t.Error("ParseAlgorithm(patience) succeeded")
+	}
 }
 
 // TestAlignBeyondCompareExample is the example from the Beyond Compare
