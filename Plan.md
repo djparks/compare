@@ -85,10 +85,17 @@ Tags used in this revision:
 **Status (2026-11-29):**
 - Steps 1–4 are done. See `Makefile`, `.github/workflows/ci.yml` and `cmd/gocompare`. Unified output matches `diff -u` / `diff -U0` byte for byte on the fixtures.
 - Step 5 is built in `spike/wailsview` and its alignment logic is unit-tested (`npm test`), but it still needs a manual run. Use the checklist in `spike/wailsview/README.md`.
-- Record the results here:
-  - Verdict:
-  - 100k sample: Go diff ___ ms, bridge ___ ms, payload ___ KB, render ___ ms
-  - Scrolling feel:
+- **Results (2026-11-29, checks 1–5 run by Claude in Chrome against `wails dev`):**
+  - **Verdict: approach works.** CodeMirror block-widget fillers keep both panes exactly the same height (2k sample: 41608/41608 px; 100k: 2073628/2073628 px). Left-only and right-only blocks align, and so do the rows after them.
+  - **Bug found and fixed:** the scroll-sync guard was timing-based, so repeated F8 presses got undone by delayed echo scroll events. It's now value-based (`setScroll` in `main.js`). After the fix, 20 rapid alternating scrolls settled correctly, and horizontal scrolling clamps cleanly when one side's lines are shorter.
+  - **100k sample** (103,681 rows, 3,633 diffs): Go diff 2,000 ms under `wails dev` (an unoptimized debug build; the optimized CLI does the same files in 0.23 s end to end). Bridge ~350 ms on top of the diff for a **12 MB payload**. Render 68 ms. Scrolling top to bottom in 200 steps averaged 18 ms per step, worst 32 ms.
+  - **Takeaways for later phases:**
+    - Risk 3 is real but not blocking: 12 MB per 100k lines is fine for now. Use viewport-windowed rows if files get bigger.
+    - Re-measure the diff time with `wails build`.
+    - The O(D²)-memory Myers should become linear-space in Phase 1.
+  - **Pairing observation:** in the 2k sample, in-order pairing matched left `97 … lazy dog` with right `100 … sleepy dog`, when `100 … lazy dog` ↔ `100 … sleepy dog` is clearly better. This is exactly the case for similarity pairing (Phase 7.2) and Isolate (Phase 4).
+  - **Native window checks (run by the user):** check 6, trackpad scrolling in each pane: passed. Check 7, dark mode: passed.
+  - **Decision: Wails v2.12.0 + CodeMirror 6 is confirmed as the GUI stack.** Phase 0 is complete.
 - **Decision (2026-11-29): stay on Go 1.24 and pin Wails v2.12.0.** It is the newest release that supports Go 1.24 (v2.13–v2.17.0 need Go 1.25, and v2.17.1 needs Go 1.26). Keep this pin when the GUI joins the main module in Phase 2. Revisit when the project moves to a newer Go version.
 
 ## Phase 1: Core Engine (Priority)
@@ -256,7 +263,7 @@ These are the features that make the tool smart, so budget extra time for them.
 
 | Milestone | Contents | Result |
 |---|---|---|
-| M0 | Phase 0 | CLI diff working; Wails rendering spike validated |
+| M0 ✅ | Phase 0 | CLI diff working; Wails rendering spike validated (done 2026-11-29) |
 | M1 | Phases 1–3 | Usable file diff and editor in a tabbed app |
 | M2 | Phase 4 | Align With and Isolate working |
 | M3 | Phases 5–6 + minimal Phase 8 | Folder compare, sync, and sessions |

@@ -1,80 +1,76 @@
 # Phase 0.5 spike: Wails + CodeMirror aligned view
 
-This is throwaway code. It answers one question before Phase 1–3 commit to
-the stack: **can two CodeMirror 6 panes render Go-computed aligned rows, with
-filler rows and synced scrolling, without putting fake blank lines in the
-documents?**
+Throwaway code. It answers one question before the real GUI is built: **can
+two CodeMirror panes show Go-computed aligned rows, with filler rows and
+synced scrolling?**
 
-How it works (see `frontend/src/main.js` and `frontend/src/align.js`):
+Already done and tested: the Go code compiles with Wails v2.12.0, the
+frontend builds, and the alignment math passes its tests (`npm test`).
+What's left is **looking at it running**.
 
-- Go (`app.go`) diffs with `compare/internal/diff` and sends a compact
-  payload: each side's lines once, plus `[kind, leftNum, rightNum]` per row.
-- Each pane's document holds only its own real lines. Gaps are CodeMirror
-  block-widget decorations exactly *N × 20px* tall (hatched).
-- So every aligned row is one line-height on both sides, both panes have the
-  same scroll height, and synced scrolling is just copying `scrollTop`.
+## Step 1: Start the app (you)
 
-## Run it
-
-Needs network access the first time, and must run outside the Claude sandbox.
+You've already installed Wails and run `GOTOOLCHAIN=local go mod tidy`. In a
+terminal, from the repo root:
 
 ```sh
-# 1. Wails CLI. It must match the library version in go.mod (v2.12.0, the
-#    newest release that supports Go 1.24). GOTOOLCHAIN=local makes go fail
-#    instead of silently downloading a newer Go.
-GOTOOLCHAIN=local go install github.com/wailsapp/wails/v2/cmd/wails@v2.12.0
-wails doctor                      # checks Xcode CLT, npm, etc.
-
-# 2. Go deps for this module
 cd spike/wailsview
-GOTOOLCHAIN=local go mod tidy
-
-# 3. Dev mode (hot reload), or a real build
 wails dev
-wails build && ./build/bin/gocompare-spike.app/Contents/MacOS/gocompare-spike \
-    ../../cmd/gocompare/testdata/left.txt ../../cmd/gocompare/testdata/right.txt
 ```
 
-Frontend-only checks (no Wails needed):
+A window opens showing two panes with a generated sample. Leave `wails dev`
+running for Step 2.
+
+> If it fails to link with `Undefined symbols: "_OBJC_CLASS_$_UTType"`, make
+> sure `link_darwin.go` is present. It works around a Wails v2.12.0 bug on
+> newer macOS.
+
+## Step 2: Check it (you, or me)
+
+**Option A: let Claude check it.** While `wails dev` is running, the same app
+is also served at <http://localhost:34115>, with the Go side working. If the
+[Claude in Chrome](https://claude.ai/chrome) extension is installed and
+connected, Claude can open that page and run checks 1–5 below by itself.
+That covers everything except checks 6 and 7, which need the real window.
+
+**Option B: check it yourself** (about 5 minutes). In the app window:
+
+| # | Do this | Pass if |
+|---|---|---|
+| 1 | Look at the top rows | Left `3` sits opposite right `5`, highlighted. Hatched filler blocks sit opposite blue (left-only) and green (right-only) rows. |
+| 2 | Look at the status bar | It says `scroll heights …/… ✓ equal` |
+| 3 | Press F8 a few times, then F7 | Both panes jump to the same difference together. The status bar shows "diff k of N". |
+| 4 | Scroll sideways on row ~15 (the long line) | The other pane scrolls sideways too |
+| 5 | Click **Sample 100k**, then drag the scrollbar top to bottom | It loads in a reasonable time and scrolls smoothly. Note the numbers in the status bar. |
+| 6 | Scroll with the trackpad in the **left** pane, then the **right** pane | Line numbers stay level on both sides, with no lag or jitter |
+| 7 | Switch macOS to dark mode (System Settings → Appearance) | Colors and hatching are still readable |
+
+## Step 3: Record the result
+
+Fill in the blanks under **Phase 0 → Status** in `Plan.md` (verdict, the
+100k numbers from the status bar, and how scrolling felt). Or tell Claude
+what you saw and it will fill them in.
+
+---
+
+## Reference
+
+**Other ways to run it**
 
 ```sh
-cd frontend && npm install
-npm test        # alignment invariant: lines + filler == rows, per side
-npm run dev     # browser mode; loads public/sample.json if present
+wails build    # builds build/bin/gocompare-spike.app
+./build/bin/gocompare-spike.app/Contents/MacOS/gocompare-spike left.txt right.txt   # compare real files
 ```
 
-`public/sample.json` is git-ignored. Regenerate it from any file pair with
-`bin/gocompare diff --json left right > spike/wailsview/frontend/public/sample.json`.
+From the repo root, `make spike` and `make spike-build` do the same.
 
-## What to verify by hand
+**Frontend-only (no Wails)**: `cd frontend && npm install && npm test`.
 
-The status bar shows `scroll heights L/R ✓ equal`. That number is the
-automatic check. The rest needs eyes:
+**How it works**: Go (`app.go`) diffs the files and sends each side's lines
+plus one `[kind, leftLine, rightLine]` triple per row. Each pane holds only
+its own real lines. The gaps are hatched blocks exactly N × 20px tall, so
+both panes are the same height and synced scrolling just copies the scroll
+position (`frontend/src/main.js`, `frontend/src/align.js`).
 
-1. **Alignment.** The "Gibberish / 3 vs 5" rows at the top line up, and the
-   hatched filler blocks sit opposite left-only (blue) and right-only (green)
-   rows.
-2. **Synced scrolling.** Scroll with the trackpad in *either* pane, drag
-   either scrollbar, and use Page Up/Down. Line numbers on both sides should
-   stay level with no visible lag or jitter. Check the bottom of the file
-   lines up too.
-3. **Horizontal scroll.** Row ~15 is a long line. Scroll it sideways and the
-   other pane should follow.
-4. **Next/Prev diff.** F7/F8 or the buttons. The status bar shows "diff k of N",
-   and both panes jump together.
-5. **Scale.** Click *Sample 100k*. Note `Go diff`, `bridge`, `payload` and
-   `render` in the status bar, then scroll fast from top to bottom. Is it
-   acceptable? (This is Risk 3 in Plan.md: bridge data volume.)
-6. **Real files.** Paste two paths into the inputs and click Compare.
-7. **Dark mode.** Toggle macOS appearance. Colors and hatching should stay
-   readable.
-
-Record the outcome (and the 100k numbers) in Plan.md under Phase 0.5, then
-decide: keep Wails + CodeMirror, or revisit before Phase 1.
-
-## Known spike limitations (by design)
-
-- Read-only. Editing and re-diff are Phase 3.8.
-- No overview map, line details pane or intra-line highlights (Phase 3).
-- The fixed 20px line height means word wrap is off (Phase 3.11 will need
-  per-row height sync).
+**Known limitations (by design)**: read-only, no overview map or
+character-level highlights, and no word wrap. These come in Phase 3.

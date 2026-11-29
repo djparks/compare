@@ -31,17 +31,33 @@ function makeEditor(parent, lines, rows, side) {
 
 // --- synced scrolling ------------------------------------------------------
 
+// Programmatic scrolls record the position they set. The scroll event that
+// position causes is recognized by value and ignored, so it can't echo back.
+// (A time-based guard, e.g. clearing a flag on the next animation frame, is
+// not enough: the echo can arrive a frame later and undo a newer jump. Found
+// by pressing F8 repeatedly in the spike.)
+const expected = new WeakMap(); // scroller -> {top, left}
+
+function setScroll(scroller, top, left) {
+  if (Math.abs(scroller.scrollTop - top) < 1 && Math.abs(scroller.scrollLeft - left) < 1) return; // no event will fire
+  scroller.scrollTop = top;
+  scroller.scrollLeft = left;
+  // Store what the browser actually applied: it clamps (e.g. scrollLeft when
+  // this pane's lines are shorter), and the echo event carries the clamped value.
+  expected.set(scroller, { top: scroller.scrollTop, left: scroller.scrollLeft });
+}
+
 function syncScroll(a, b) {
-  let driver = null;
   const follow = (src, dst) => () => {
-    if (driver && driver !== src) return; // ignore the echo from our own update
-    driver = src;
-    dst.scrollDOM.scrollTop = src.scrollDOM.scrollTop;
-    dst.scrollDOM.scrollLeft = src.scrollDOM.scrollLeft;
-    requestAnimationFrame(() => (driver = null));
+    const exp = expected.get(src);
+    if (exp) {
+      expected.delete(src);
+      if (Math.abs(src.scrollTop - exp.top) < 1 && Math.abs(src.scrollLeft - exp.left) < 1) return; // our own echo
+    }
+    setScroll(dst, src.scrollTop, src.scrollLeft);
   };
-  a.scrollDOM.addEventListener("scroll", follow(a, b), { passive: true });
-  b.scrollDOM.addEventListener("scroll", follow(b, a), { passive: true });
+  a.scrollDOM.addEventListener("scroll", follow(a.scrollDOM, b.scrollDOM), { passive: true });
+  b.scrollDOM.addEventListener("scroll", follow(b.scrollDOM, a.scrollDOM), { passive: true });
 }
 
 // --- state + rendering -----------------------------------------------------
@@ -94,9 +110,9 @@ function goToDiff(delta) {
   if (diffStarts.length === 0) return;
   current = Math.max(0, Math.min(diffStarts.length - 1, current + delta));
   const row = diffStarts[current];
-  // Row i is at the same y in both panes; scrolling one scrolls the other.
-  const scroller = editors[0].scrollDOM;
-  scroller.scrollTop = Math.max(0, row * LINE_H - scroller.clientHeight / 3);
+  // Row i is at the same y in both panes, so set both directly.
+  const top = Math.max(0, row * LINE_H - editors[0].scrollDOM.clientHeight / 3);
+  for (const e of editors) setScroll(e.scrollDOM, top, e.scrollDOM.scrollLeft);
   updateStatus();
 }
 
