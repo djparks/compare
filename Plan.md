@@ -642,16 +642,8 @@ These are the features that make the tool smart, so budget extra time for them.
 
 - Syntax highlighting (chroma on the Go side, or CodeMirror language modes on the frontend).
 - Find and replace, go to line, and bookmarks.
-- Export a diff report (HTML, unified diff, patch), for both text and folder compares.
-- Git integration: `git difftool` / `git mergetool` setup instructions and a `--wait` flag so git blocks until the tab closes.
-- **3-way Text Merge** (left / base / right → output) with conflict navigation and resolution. This is a large feature and a BC Pro feature. *(new)*
 - Archive (zip/tar) compare, treating archives as folders.
 - **Table compare** for CSV/TSV with key columns, so rows are matched by key instead of position. *(new)*
-- **Image compare** with side-by-side, overlay, and pixel-difference views. *(new)*
-- **Clipboard compare**: diff the clipboard against a pane or against a previous clipboard. *(new)*
-- **Shell integration**: Finder/Explorer "Select left side" / "Compare to left" menu items. *(new)*
-- **Scripting/automation**: a batch mode that runs compares and writes reports, for CI. *(new)*
-- Remote sources: SFTP, FTP, S3, and similar. *(new, low priority)*
 - Themes (dark and light), configurable fonts, and keyboard shortcut mapping (with a BC-compatible preset).
 
 ## Phase 10: Polish and Release
@@ -661,6 +653,17 @@ These are the features that make the tool smart, so budget extra time for them.
 3. Set up accessibility basics: keyboard-only operation and colors that don't rely on red/green alone (offer a color-blind palette). *(new)*
 4. Build for Windows, macOS, and Linux with GoReleaser. Add macOS code signing/notarization and a Windows installer. *(expanded)*
 5. Write documentation with a shortcut cheat sheet.
+
+## Phase 11: Options Maybe later
+
+- Export a diff report (HTML, unified diff, patch), for both text and folder compares.
+- Git integration: `git difftool` / `git mergetool` setup instructions and a `--wait` flag so git blocks until the tab closes.
+- **3-way Text Merge** (left / base / right → output) with conflict navigation and resolution. This is a large feature and a BC Pro feature. *(new)*
+- **Image compare** with side-by-side, overlay, and pixel-difference views. *(new)*
+- **Clipboard compare**: diff the clipboard against a pane or against a previous clipboard. *(new)*
+- **Shell integration**: Finder/Explorer "Select left side" / "Compare to left" menu items. *(new)*
+- **Scripting/automation**: a batch mode that runs compares and writes reports, for CI. *(new)*
+- Remote sources: SFTP, FTP, S3, and similar. *(new, low priority)*
 
 ## Suggested Milestones
 
