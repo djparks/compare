@@ -164,13 +164,13 @@ func TestSaveAsAndPermissions(t *testing.T) {
 	}
 	// Saving over an existing file keeps its mode; through a symlink keeps
 	// the link.
-	d2, p2 := load(t, "x\n")
+	_, p2 := load(t, "x\n")
 	link := filepath.Join(filepath.Dir(p2), "link.txt")
 	if err := os.Symlink(p2, link); err != nil {
 		t.Fatal(err)
 	}
 	f, _ := textio.Load(link)
-	d2 = New(f)
+	d2 := New(f)
 	d2.SetText("y")
 	if err := d2.Save(""); err != nil {
 		t.Fatal(err)
