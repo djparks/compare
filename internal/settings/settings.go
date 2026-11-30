@@ -18,6 +18,7 @@ import (
 	"sync"
 	"time"
 
+	"compare/internal/fsx"
 	"compare/internal/rules"
 )
 
@@ -54,6 +55,19 @@ type Settings struct {
 	// ContextLines is how many unchanged lines the "Context" filter shows
 	// around each difference.
 	ContextLines int `json:"contextLines"`
+
+	// Folder holds the default options for folder comparisons (Align With
+	// pairs belong to each comparison, not here).
+	Folder fsx.Options `json:"folder"`
+	// Sync holds the default folder sync choices.
+	Sync SyncDefaults `json:"sync"`
+}
+
+// SyncDefaults are the default folder sync choices.
+type SyncDefaults struct {
+	Mode string `json:"mode"`
+	fsx.SyncOptions
+	fsx.ApplyOptions
 }
 
 // Defaults returns the settings used when none are saved.
@@ -69,6 +83,12 @@ func Defaults() Settings {
 
 		LineDetails:  true,
 		ContextLines: 3,
+
+		Folder: fsx.DefaultOptions(),
+		Sync: SyncDefaults{
+			Mode:         string(fsx.UpdateRight),
+			ApplyOptions: fsx.ApplyOptions{Trash: true, PreserveTimes: true},
+		},
 	}
 }
 
@@ -97,6 +117,17 @@ func (s *Settings) normalize() {
 	if s.ContextLines < 0 || s.ContextLines > 99 {
 		s.ContextLines = d.ContextLines
 	}
+	if s.Folder.Method == "" {
+		s.Folder = d.Folder // not set (an older file, or a zero value)
+	}
+	s.Folder.Normalize()
+	s.Folder.Align = []fsx.Pair{}
+	if s.Sync.Mode == "" {
+		s.Sync = d.Sync
+	}
+	if _, err := fsx.ParseSyncMode(s.Sync.Mode); err != nil {
+		s.Sync.Mode = d.Sync.Mode
+	}
 	s.Version = Version
 }
 
@@ -106,6 +137,8 @@ type Kind string
 const (
 	Text   Kind = "text"
 	Folder Kind = "folder"
+	// Sync is a folder sync (a folder comparison with sync actions).
+	Sync Kind = "sync"
 )
 
 // Recent is one entry in the recent-comparisons list.

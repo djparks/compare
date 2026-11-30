@@ -40,29 +40,38 @@ type file struct {
 }
 
 func (s *Store) read() ([]entry, error) {
-	b, err := os.ReadFile(filepath.Join(s.dir, constraintsFile))
-	if errors.Is(err, fs.ErrNotExist) {
-		return nil, nil
-	}
-	if err != nil {
-		return nil, err
-	}
 	var f file
-	if err := json.Unmarshal(b, &f); err != nil {
-		return nil, err
-	}
-	return f.Pairs, nil
+	err := s.readFile(constraintsFile, &f)
+	return f.Pairs, err
 }
 
 func (s *Store) write(pairs []entry) error {
-	if err := os.MkdirAll(s.dir, 0o755); err != nil {
-		return err
+	return s.writeFile(constraintsFile, file{Version: 1, Pairs: pairs})
+}
+
+// readFile decodes a JSON file in the store's folder; a missing file leaves
+// v unchanged.
+func (s *Store) readFile(name string, v any) error {
+	b, err := os.ReadFile(filepath.Join(s.dir, name))
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
 	}
-	b, err := json.MarshalIndent(file{Version: 1, Pairs: pairs}, "", "  ")
 	if err != nil {
 		return err
 	}
-	tmp, err := os.CreateTemp(s.dir, constraintsFile+".*.tmp")
+	return json.Unmarshal(b, v)
+}
+
+// writeFile saves v as JSON atomically (temporary file, then rename).
+func (s *Store) writeFile(name string, v any) error {
+	if err := os.MkdirAll(s.dir, 0o755); err != nil {
+		return err
+	}
+	b, err := json.MarshalIndent(v, "", "  ")
+	if err != nil {
+		return err
+	}
+	tmp, err := os.CreateTemp(s.dir, name+".*.tmp")
 	if err != nil {
 		return err
 	}
@@ -75,7 +84,7 @@ func (s *Store) write(pairs []entry) error {
 		_ = os.Remove(tmp.Name())
 		return err
 	}
-	return os.Rename(tmp.Name(), filepath.Join(s.dir, constraintsFile))
+	return os.Rename(tmp.Name(), filepath.Join(s.dir, name))
 }
 
 // Load returns the constraints saved for a pair of files. swapped is true
@@ -126,4 +135,78 @@ func (s *Store) Save(left, right string, c Constraints) error {
 		return nil // nothing stored, nothing to store
 	}
 	return s.write(out)
+}
+
+const foldersFile = "folders.json"
+
+// FolderPair is a manual pairing in a folder comparison (Align With): a left
+// entry with a right one, by paths relative to each root.
+type FolderPair struct {
+	Left  string `json:"left"`
+	Right string `json:"right"`
+}
+
+type folderEntry struct {
+	Left  string       `json:"left"`
+	Right string       `json:"right"`
+	Used  time.Time    `json:"used"`
+	Pairs []FolderPair `json:"pairs"`
+}
+
+type foldersData struct {
+	Version int           `json:"version"`
+	Folders []folderEntry `json:"folders"`
+}
+
+// LoadFolderPairs returns the Align With pairs saved for two folders,
+// already swapped back when they were saved the other way round.
+func (s *Store) LoadFolderPairs(left, right string) ([]FolderPair, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var d foldersData
+	if err := s.readFile(foldersFile, &d); err != nil {
+		return nil, err
+	}
+	for _, e := range d.Folders {
+		switch {
+		case e.Left == left && e.Right == right:
+			return e.Pairs, nil
+		case e.Left == right && e.Right == left:
+			out := make([]FolderPair, len(e.Pairs))
+			for i, p := range e.Pairs {
+				out[i] = FolderPair{Left: p.Right, Right: p.Left}
+			}
+			return out, nil
+		}
+	}
+	return nil, nil
+}
+
+// SaveFolderPairs stores two folders' Align With pairs (none removes them).
+func (s *Store) SaveFolderPairs(left, right string, pairs []FolderPair) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var d foldersData
+	if err := s.readFile(foldersFile, &d); err != nil {
+		d = foldersData{} // replace an unreadable file rather than block saves
+	}
+	had := len(d.Folders)
+	out := d.Folders[:0]
+	for _, e := range d.Folders {
+		if (e.Left == left && e.Right == right) || (e.Left == right && e.Right == left) {
+			continue
+		}
+		out = append(out, e)
+	}
+	if len(pairs) > 0 {
+		out = append(out, folderEntry{Left: left, Right: right, Used: time.Now(), Pairs: pairs})
+	}
+	if len(out) > MaxPairs {
+		sort.SliceStable(out, func(i, j int) bool { return out[i].Used.After(out[j].Used) })
+		out = out[:MaxPairs]
+	}
+	if len(out) == 0 && had == 0 {
+		return nil
+	}
+	return s.writeFile(foldersFile, foldersData{Version: 1, Folders: out})
 }

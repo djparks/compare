@@ -109,3 +109,28 @@ func TestStoreCapAndConcurrency(t *testing.T) {
 		t.Errorf("%d pairs stored, %v; want %d", len(pairs), err, MaxPairs)
 	}
 }
+
+func TestFolderPairs(t *testing.T) {
+	s := Open(t.TempDir())
+	if got, err := s.LoadFolderPairs("/a", "/b"); err != nil || got != nil {
+		t.Fatalf("empty store: %v %v", got, err)
+	}
+	pairs := []FolderPair{{Left: "x/foo_v1.txt", Right: "x/foo_v2.txt"}}
+	if err := s.SaveFolderPairs("/a", "/b", pairs); err != nil {
+		t.Fatal(err)
+	}
+	got, _ := s.LoadFolderPairs("/a", "/b")
+	if len(got) != 1 || got[0] != pairs[0] {
+		t.Errorf("load %v", got)
+	}
+	got, _ = s.LoadFolderPairs("/b", "/a")
+	if len(got) != 1 || got[0].Left != "x/foo_v2.txt" || got[0].Right != "x/foo_v1.txt" {
+		t.Errorf("swapped %v", got)
+	}
+	if err := s.SaveFolderPairs("/b", "/a", nil); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := s.LoadFolderPairs("/a", "/b"); got != nil {
+		t.Errorf("after removing: %v", got)
+	}
+}

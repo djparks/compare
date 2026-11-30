@@ -369,6 +369,7 @@ func (a *App) closeAll() {
 
 func (a *App) shutdown() {
 	a.closeAll()
+	a.closeFolders()
 	a.mu.Lock()
 	w := a.watcher
 	a.mu.Unlock()

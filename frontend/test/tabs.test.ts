@@ -54,6 +54,7 @@ describe("tabs", () => {
   it("titles tabs", () => {
     expect(tabTitle({ id: 0, kind: "home" })).toBe("Home");
     expect(tabTitle({ id: 1, ...a })).toBe("a.txt");
+    expect(tabTitle({ id: 2, kind: "sync", left: "/x/src", right: "/backup/src" })).toBe("Sync: src");
     expect(tabTitle({ id: 2, ...b })).toBe("b.txt ↔ c.txt");
     expect(baseName("C:\\work\\x.go")).toBe("x.go");
     expect(baseName("/dir/sub/")).toBe("sub");

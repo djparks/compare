@@ -3,12 +3,14 @@
 A file and folder comparison tool in Go, inspired by Beyond Compare. It
 compares text side by side with aligned rows and synced scrolling, lets you
 copy and edit between sides, and supports **Align With** and **Isolate** to
-fix up how lines are matched. Folder compare, folder sync and saved sessions
-are planned.
+fix up how lines are matched. It also compares folder trees, copies and
+deletes between them, and syncs them (with a preview of every change).
+Saved sessions are planned.
 
-The project is at **Phase 2**: a desktop app (Wails + Svelte + CodeMirror)
-with tabs, a home screen, drag and drop and a side-by-side text view, plus
-the `gocompare diff` command line. See [Plan.md](Plan.md) for the roadmap.
+The project is at **Phase 6**: a desktop app (Wails + Svelte + CodeMirror)
+with tabs, a home screen, drag and drop, a side-by-side text view, a folder
+compare view and folder sync, plus the `gocompare diff` and
+`gocompare folders` command lines. See [Plan.md](Plan.md) for the roadmap.
 
 ## Requirements
 
@@ -57,7 +59,17 @@ Anything else is read as Windows-1252, or another encoding set with
 text compare as identical.
 
 Exit status matches `diff`: **0** if the files are identical, **1** if they
-differ, **2** on error. Folder compare isn't implemented yet.
+differ, **2** on error.
+
+Folders compare on the command line too (same exit codes):
+
+```sh
+bin/gocompare folders left/ right/                     # what differs (size and time)
+bin/gocompare folders -method content left/ right/     # compare file contents
+bin/gocompare folders -exclude 'node_modules,*.tmp' -gitignore left/ right/
+bin/gocompare folders -sync mirror-right left/ right/  # print what a sync would do; changes nothing
+bin/gocompare folders -h                               # all flags
+```
 
 Try it on the test fixtures:
 

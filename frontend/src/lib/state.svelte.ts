@@ -14,7 +14,11 @@ export interface Question {
   primary?: string;
   /** A button styled as destructive. */
   danger?: string;
-  resolve(choice: string | null): void;
+  /** Shows a text field with this initial value (see AppState.prompt). */
+  input?: string;
+  /** Extra detail in a scrollable, selectable box (e.g. a list of errors). */
+  detail?: string;
+  resolve(choice: string | null, value?: string): void;
 }
 
 /** Runs before a tab closes; resolves false to keep it open. */
@@ -70,6 +74,25 @@ class AppState {
         resolve: (c) => {
           this.question = null;
           resolve(c);
+        },
+      };
+    });
+  }
+  /**
+   * Asks for a line of text; resolves to the text, or null if cancelled
+   * (any button other than primary cancels).
+   */
+  async prompt(q: Omit<Question, "resolve" | "buttons" | "input"> & { value: string; ok: string }): Promise<string | null> {
+    this.question?.resolve(null);
+    return new Promise((resolve) => {
+      this.question = {
+        ...q,
+        buttons: ["Cancel", q.ok],
+        primary: q.ok,
+        input: q.value,
+        resolve: (c, v) => {
+          this.question = null;
+          resolve(c === q.ok ? (v ?? "") : null);
         },
       };
     });

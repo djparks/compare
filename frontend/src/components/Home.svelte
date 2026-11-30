@@ -5,10 +5,10 @@
   import { dirName, relativeTime, shortenPath } from "../lib/format";
   import { baseName } from "../lib/tabs";
   import { app, errorText } from "../lib/state.svelte";
-  import type { Recent } from "../lib/types";
+  import type { Kind, Recent } from "../lib/types";
   import PathPicker from "./PathPicker.svelte";
 
-  let { onopen }: { onopen: (left: string, right: string) => Promise<void> } = $props();
+  let { onopen }: { onopen: (left: string, right: string, kind?: Kind) => Promise<void> } = $props();
 
   let recent = $state<Recent[]>([]);
   // Paths used before, newest first, for the inputs' suggestions.
@@ -44,6 +44,10 @@
     await onopen(app.homeLeft.trim(), app.homeRight.trim());
   }
 
+  async function sync() {
+    await onopen(app.homeLeft.trim(), app.homeRight.trim(), "sync");
+  }
+
   function swap() {
     [app.homeLeft, app.homeRight] = [app.homeRight, app.homeLeft];
   }
@@ -77,6 +81,7 @@
     </div>
     <PathPicker label="Right" bind:value={app.homeRight} {history} onenter={compare} />
     <div class="actions">
+      <button disabled={!app.homeLeft.trim() || !app.homeRight.trim()} onclick={sync} title="Sync two folders: preview, then copy and delete">Sync Folders…</button>
       <button class="primary" disabled={!app.homeLeft.trim() || !app.homeRight.trim()} onclick={compare}>Compare</button>
     </div>
   </section>
@@ -94,8 +99,8 @@
           {@const ld = dirName(r.left)}
           {@const rd = dirName(r.right)}
           <li>
-            <button class="entry" title={`${r.left}\n${r.right}`} onclick={() => onopen(r.left, r.right)}>
-              <span class="kind">{r.kind === "folder" ? "📁" : "📄"}</span>
+            <button class="entry" title={`${r.left}\n${r.right}`} onclick={() => onopen(r.left, r.right, r.kind)}>
+              <span class="kind">{r.kind === "sync" ? "🔄" : r.kind === "folder" ? "📁" : "📄"}</span>
               <span class="paths">
                 <span class="names">{baseName(r.left)} ↔ {baseName(r.right)}</span>
                 <span class="dirs">{ld === rd ? shortenPath(ld) : `${shortenPath(ld, 36)}  ↔  ${shortenPath(rd, 36)}`}</span>
@@ -148,6 +153,7 @@
   }
   .actions {
     display: flex;
+    gap: 8px;
     justify-content: flex-end;
     margin-top: 8px;
   }

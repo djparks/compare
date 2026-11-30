@@ -4,7 +4,9 @@
   import { applyAppearance } from "./lib/appearance";
   import { dispatchDrop, dropZone } from "./lib/drop";
   import { app, errorText } from "./lib/state.svelte";
-  import FolderPlaceholder from "./components/FolderPlaceholder.svelte";
+  import type { Kind } from "./lib/types";
+  import FolderCompare from "./components/FolderCompare.svelte";
+  import FolderSync from "./components/FolderSync.svelte";
   import Home from "./components/Home.svelte";
   import SettingsDialog from "./components/SettingsDialog.svelte";
   import TabBar from "./components/TabBar.svelte";
@@ -41,21 +43,21 @@
       const init = await api.initial();
       app.version = init.version;
       if (init.homeLeft) app.homeLeft = init.homeLeft;
-      for (const t of init.tabs ?? []) {
-        if (t.kind === "folder") await api.openFolder(t.left, t.right);
-        app.open(t);
-      }
+      for (const t of init.tabs ?? []) app.open(t);
       if (init.warning) app.toast(init.warning);
     } catch (e) {
       app.toast(errorText(e));
     }
   }
 
-  async function openPaths(left: string, right: string) {
+  async function openPaths(left: string, right: string, want?: Kind) {
     try {
       const kind = await api.classify(left, right);
-      if (kind === "folder") await api.openFolder(left, right);
-      app.open({ kind, left, right });
+      if (want === "sync" && kind !== "folder") {
+        app.toast("Choose two folders to sync.");
+        return;
+      }
+      app.open({ kind: want === "sync" ? "sync" : kind, left, right });
     } catch (e) {
       app.toast(errorText(e));
     }
@@ -88,8 +90,10 @@
           <Home onopen={openPaths} />
         {:else if tab.kind === "text"}
           <TextCompare {tab} active={tab.id === app.tabs.active} />
+        {:else if tab.kind === "folder"}
+          <FolderCompare {tab} active={tab.id === app.tabs.active} />
         {:else}
-          <FolderPlaceholder {tab} />
+          <FolderSync {tab} />
         {/if}
       </section>
     {/each}
@@ -100,7 +104,9 @@
   <SettingsDialog />
 {/if}
 {#if app.question}
-  <QuestionDialog q={app.question} />
+  {#key app.question}
+    <QuestionDialog q={app.question} />
+  {/key}
 {/if}
 <Toasts />
 

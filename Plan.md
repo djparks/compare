@@ -401,12 +401,73 @@ These are the features that make the tool smart, so budget extra time for them.
 5. Add delete (to the system trash where possible), rename, "make folder", and touch (set mtime). *(expanded)*
 6. Update the result incrementally after operations, instead of rescanning the whole tree. *(new)*
 
+**Status (2026-11-29): implemented and unit-tested (Go and frontend), and the GUI build passes. Not yet checked in the running app: the sandbox can't run `wails dev`. Waiting for that check and the user's review.**
+- **New package `internal/fsx`** (headless):
+  - `Compare` scans both trees at once (a bounded pool of goroutines reads folders), pairs entries folder by folder, compares file pairs with a worker pool, and rolls the statuses up into each folder (`Counts`).
+  - Everything can be cancelled through a `context.Context`, and progress goes through a callback.
+  - `Rescan(keys)` and `Add(parent, side, name)` refresh only what an operation touched.
+  - `PlanCopy`, `PlanCopyTo`, `PlanDelete` and `PlanSync` return `Action` lists; `Apply` runs them, keeps going after errors and returns an `Outcome` for each.
+  - Trash: Finder's `trashItemAtURL` through cgo on macOS (so Put Back works), the freedesktop trash on Linux, `ErrNoTrash` elsewhere.
+- **`internal/ui/folder.go`** binds it: `OpenFolder`, `ScanFolder`, `CancelFolder`, `CloseFolder`, `FolderPlan`, `FolderApply`, `FolderRename`, `FolderMakeDir`, `FolderTouch`, `FolderAlign`, `FolderUnalign`. A throttled `folder-progress` event reports progress. The view travels as flat pre-order rows, each with an `end` index, so the tree needs no nesting.
+- **CLI:** `gocompare folders [flags] left right` prints what differs, or with `-sync mode`, what a sync would do. Exit codes follow `diff`.
+- **Settings:** a `folder` section (default options) and a `sync` section (default sync choices). Older files get the defaults.
+- **Decisions:**
+  - **Statuses:** same, unimportant (Rules method only), different (with the newer side), left-only, right-only, and error. A folder takes the worst status below it. An empty folder on one side also makes its parent "different".
+  - **Quick** compares size and time. **Content** compares bytes, and only when the sizes match. **Rules** checks bytes first, then the text engine with Settings' compare options. It skips binary files and files over 64 MB.
+  - **Time tolerance** defaults to 2 s. "Ignore hour offsets" accepts whole-hour differences of 1 to 24 h, within the tolerance.
+  - **Patterns** work like gitignore globs. Without a `/` they match a name at any depth; with one, they match from the top; `**` matches any number of folders. The default excludes are `.git` and `.DS_Store`.
+    - Include patterns apply to files only. Folders they leave empty are hidden.
+    - An entry that either side's `.gitignore` ignores is hidden on both sides.
+  - **Symlinks** default to Follow. A link that leads back to a folder above it is shown as an error and not followed.
+  - **Names** are paired exact match first, then ignoring case. "Auto" ignores case when either folder's file system does, which it detects by looking up a case-flipped path. A file and a folder with the same name stay as two separate entries.
+  - **Align With (folders):** two items of the same kind in the same folder, or anywhere when the comparison is flattened. The pairs are remembered per folder pair in `folders.json`, including after a swap, and they follow a rename. This is a stand-in until Phase 8 sessions.
+  - **Flatten:** files are paired by path when both sides have the same path, otherwise by name.
+- **What each 5b step became:**
+  1. A virtualized tree with both sides in one grid: name, size and modified per side, with a status mark in the middle. Folders show counts in their tooltip. The newer time is highlighted; a missing side is hatched; aligned items get a purple bar. Folders with differences start expanded.
+  2. Filters: All, Diffs, Orphans, Same, Newer ◀ and Newer ▶. Folders stay visible while anything below them matches.
+  3. Double-click (or Enter) opens a file pair in a text tab, which already handles binary files. A file on one side only shows a note instead.
+  4. Copy → / ← Copy and Copy to Folder…, with a confirmation: Copy, or Replace / Skip Existing when files exist. Copying a folder skips files that are already the same, but a file you select is copied anyway. A progress overlay has Cancel.
+  5. Delete asks Move to Trash or Delete Permanently, and offers a permanent delete when the trash can't be used. Also Rename, New Folder, and two kinds of touch: Set Time to Now, or Set Time from the other side.
+  6. After each operation only the affected entries are rescanned. A flattened comparison, or a change at the root, redoes everything.
+- **Keyboard:** arrows, Home/End, ←/→ to collapse or expand, Enter, ⌘⌫/Del, ⌘A, Shift/⌘-click to select, F5 to rescan, Esc to cancel a pending Align With.
+- **Tests:** `fsx` has 20 tests, covering:
+  - methods, roll-up, tolerance and hour offsets
+  - include, exclude and `.gitignore` (including negation, and an entry ignored on one side only)
+  - patterns
+  - symlinks in all three modes, with a cycle
+  - case pairing, Align With, flatten, cancel, progress
+  - copy, apply and rescan; deleting, renaming, making folders and touching
+  - every sync mode
+  - a mirror applied, then compared again as identical
+  - an empty-folder removal that keeps excluded files
+  - copy to a folder, and the XDG trash
+
+  The ui layer adds tests for the view, operations, rejecting paths outside the folders, Align With persisting after a swap, sync plans, touch and cancel. The frontend adds tests for filters, visibility, ranges, paths and summaries.
+
 ## Phase 6: Folder Sync *(new; this is a separate session type in BC)*
 
 1. Add sync modes: update left → right, update right → left, update both, and mirror (with deletes).
 2. Show a **preview/dry-run** of the planned actions before applying them. Require this for mirror mode.
 3. Add options: delete to trash vs. permanent delete, copy empty folders, and preserve timestamps and permissions.
 4. Write an action log and summarize the results. Keep going on errors and report them at the end.
+
+**Status (2026-11-29): implemented and unit-tested; not yet checked in the running app (same reason as Phase 5).**
+1. **Modes:** update right, update left, update both, mirror to right, and mirror to left.
+   - Updates copy new and newer files. They never delete, and never overwrite a newer file; such files are listed as skipped with the reason.
+   - A file that differs where neither side is newer (for example, same time but different content) is skipped as a conflict.
+   - Mirrors copy every difference and delete what exists only on the target side.
+   - Same and unimportant files are left alone.
+2. **Preview:** the Sync tab (a new tab type, `sync`, opened from Home's "Sync Folders…", the folder view's "Sync…", or Recent) always previews first. It lists each action with its reason, plus a "skipped" list.
+   - **Apply** works only on a preview that matches the current choices. Changing anything marks the preview stale.
+   - A plan with deletes needs a red "Delete and Sync" confirmation.
+   - Before overwriting, Apply checks whether a file appeared since the preview; if one did, it doesn't overwrite it.
+3. **Options:** move deletes to the trash (default) or delete permanently; copy empty folders; keep modification times (default); keep permissions. "Save as Defaults" stores them in Settings.
+   - Copies go through a temporary file and a rename, so a target is never half-written.
+   - Mirror deletes files one by one. It then removes a folder only if the folder is empty, so a folder holding excluded or hidden files is kept, with a note.
+   - In each run, deletes come first, then new folders, then copies. That way a file can replace a folder of the same name.
+4. **Log and results:** every run, including copies and deletes from the folder view, is logged to `logs/<time>-<title>.log` in the settings folder. The newest 50 logs are kept.
+   - The results panel shows the totals, each error or note, and the log's path.
+   - Errors don't stop the run.
 
 ## Phase 7: Smart Compare and Rules
 

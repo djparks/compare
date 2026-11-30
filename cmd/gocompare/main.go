@@ -36,6 +36,8 @@ func run(args []string, stdout, stderr io.Writer) int {
 	switch args[0] {
 	case "diff":
 		return runDiff(args[1:], stdout, stderr)
+	case "folders":
+		return runFolders(args[1:], stdout, stderr)
 	case "version", "--version", "-version":
 		fmt.Fprintf(stdout, "gocompare %s\n", version)
 		return exitSame
@@ -68,12 +70,14 @@ func usage(w io.Writer) {
   gocompare                               open the app
   gocompare <left> [<right>]              open the app comparing two files or folders
   gocompare diff [flags] <left> <right>   compare two files on the command line
+  gocompare folders [flags] <left> <right>
+                                          compare two folders on the command line
   gocompare version                       print the version
   gocompare help                          show this help
 
-Run "gocompare diff -h" for diff flags.
+Run "gocompare diff -h" or "gocompare folders -h" for their flags.
 
-For "gocompare diff", the exit status is 0 if the inputs are identical,
-1 if they differ, and 2 on error.
+For "gocompare diff" and "gocompare folders", the exit status is 0 if the
+inputs are identical, 1 if they differ, and 2 on error.
 `)
 }

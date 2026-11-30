@@ -175,7 +175,7 @@ func TestRecentAndSettingsMethods(t *testing.T) {
 	d1, d2 := filepath.Join(dir, "x"), filepath.Join(dir, "y")
 	os.Mkdir(d1, 0o755)
 	os.Mkdir(d2, 0o755)
-	if err := a.OpenFolder(d1, d2); err != nil {
+	if _, err := a.OpenFolder(d1, d2, settings.Folder); err != nil {
 		t.Fatal(err)
 	}
 	if r := a.Recent(); len(r) != 1 || r[0].Kind != settings.Folder {

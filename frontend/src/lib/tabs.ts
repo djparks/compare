@@ -64,5 +64,6 @@ export function tabTitle(tab: Tab): string {
   if (tab.kind === "home") return "Home";
   const l = baseName(tab.left);
   const r = baseName(tab.right);
-  return l === r ? l : `${l} ↔ ${r}`;
+  const title = l === r ? l : `${l} ↔ ${r}`;
+  return tab.kind === "sync" ? `Sync: ${title}` : title;
 }

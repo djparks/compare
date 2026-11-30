@@ -2,7 +2,7 @@
 // internal/settings, internal/rules). Keep field names in sync with their
 // json tags.
 
-export type Kind = "text" | "folder";
+export type Kind = "text" | "folder" | "sync";
 
 export interface TabSpec {
   kind: Kind;
@@ -41,6 +41,8 @@ export interface Settings {
   showWhitespace: boolean;
   lineDetails: boolean;
   contextLines: number;
+  folder: FolderOptions;
+  sync: SyncDefaults;
 }
 
 export interface Recent {
@@ -143,4 +145,162 @@ export interface FileChange {
 export interface LineSpans {
   left: [number, number][];
   right: [number, number][];
+}
+
+// --- folder comparisons (internal/fsx, internal/ui/folder.go) ---------------
+
+export type FolderMethod = "quick" | "content" | "rules";
+
+export interface FolderPair {
+  left: string;
+  right: string;
+}
+
+export interface FolderOptions {
+  method: FolderMethod;
+  timeTolerance: number;
+  ignoreHourOffsets: boolean;
+  include: string[];
+  exclude: string[];
+  gitignore: boolean;
+  symlinks: "follow" | "target" | "skip";
+  caseNames: "auto" | "on" | "off";
+  flatten: boolean;
+  align: FolderPair[];
+}
+
+export type SyncMode = "update-right" | "update-left" | "update-both" | "mirror-right" | "mirror-left";
+
+export interface SyncOptions {
+  copyEmptyFolders: boolean;
+}
+
+export interface ApplyOptions {
+  trash: boolean;
+  preserveTimes: boolean;
+  preservePerms: boolean;
+}
+
+export interface SyncDefaults extends SyncOptions, ApplyOptions {
+  mode: SyncMode;
+}
+
+export type FolderStatus = "same" | "unimportant" | "different" | "left-only" | "right-only" | "error";
+
+export interface FolderItem {
+  /** Slash-separated, relative to that side's root. */
+  path: string;
+  name: string;
+  size: number;
+  modTime: string;
+  mode: number;
+  link?: string;
+  err?: string;
+}
+
+export interface FolderCounts {
+  same: number;
+  unimportant: number;
+  different: number;
+  leftOnly: number;
+  rightOnly: number;
+  errors: number;
+  leftNewer: number;
+  rightNewer: number;
+}
+
+export interface FolderRow {
+  key: string;
+  name: string;
+  depth: number;
+  /** Index after this row's subtree. */
+  end: number;
+  dir: boolean;
+  link?: boolean;
+  status: FolderStatus;
+  newer?: SideName;
+  aligned?: boolean;
+  left: FolderItem | null;
+  right: FolderItem | null;
+  counts?: FolderCounts;
+}
+
+export interface FolderView {
+  id: number;
+  left: string;
+  right: string;
+  rows: FolderRow[];
+  status: FolderStatus;
+  totals: FolderCounts;
+  caseInsensitive: boolean;
+  options: FolderOptions;
+  millis: number;
+  notice?: string;
+}
+
+export interface FolderProgress {
+  id: number;
+  phase: "scan" | "compare" | "apply";
+  done: number;
+  total: number;
+  path: string;
+}
+
+export type ActionKind = "copy" | "delete" | "mkdir" | "rmdir";
+
+export interface FolderAction {
+  kind: ActionKind;
+  key: string;
+  side: SideName | "";
+  src?: string;
+  dst: string;
+  rel: string;
+  dir: boolean;
+  size: number;
+  overwrite: boolean;
+  link?: string;
+  reason?: string;
+}
+
+export interface SyncSkip {
+  key: string;
+  path: string;
+  reason: string;
+}
+
+export interface FolderPlan {
+  mode?: SyncMode;
+  actions: FolderAction[];
+  skipped: SyncSkip[];
+}
+
+export interface PlanRequest {
+  op: "copy" | "copy-to" | "delete" | "sync";
+  keys?: string[];
+  side?: SideName;
+  dest?: string;
+  mode?: SyncMode;
+  sync?: SyncOptions;
+}
+
+export interface Outcome {
+  action: FolderAction;
+  err?: string;
+  note?: string;
+}
+
+export interface ApplySummary {
+  copied: number;
+  bytes: number;
+  deleted: number;
+  created: number;
+  skipped: number;
+  errors: number;
+}
+
+export interface ApplyResult {
+  outcomes: Outcome[];
+  summary: ApplySummary;
+  log: string;
+  view: FolderView;
 }

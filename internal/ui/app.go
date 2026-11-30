@@ -35,8 +35,9 @@ type App struct {
 	// Open text comparisons, by TextView.ID (see compare.go).
 	mu       sync.Mutex
 	compares map[int]*textCompare
-	nextID   int
-	watcher  *watch.Watcher // started on first use; nil if unavailable
+	folders  map[int]*folderCompare // see folder.go
+	nextID   int                    // shared by text and folder comparisons
+	watcher  *watch.Watcher         // started on first use; nil if unavailable
 	// emit sends an event to the frontend; replaced in tests.
 	emit func(name string, data any)
 	// sessions remembers each file pair's alignments and isolations.
@@ -46,7 +47,7 @@ type App struct {
 // New returns the app for the given settings store and command-line paths
 // (zero, one or two).
 func New(store *settings.Store, args []string, version string) *App {
-	a := &App{store: store, args: args, version: version, compares: map[int]*textCompare{}, sessions: session.Open(store.Dir())}
+	a := &App{store: store, args: args, version: version, compares: map[int]*textCompare{}, folders: map[int]*folderCompare{}, sessions: session.Open(store.Dir())}
 	a.emit = func(name string, data any) {
 		if a.ctx != nil {
 			runtime.EventsEmit(a.ctx, name, data)
@@ -118,6 +119,7 @@ type InitialState struct {
 // tabs are gone, and their unsaved edits shouldn't block quitting.
 func (a *App) Initial() InitialState {
 	a.closeAll()
+	a.closeFolders()
 	st := InitialState{Warning: a.warning, Version: a.version}
 	switch len(a.args) {
 	case 0:
@@ -184,16 +186,6 @@ func describe(side, path string, err error) error {
 		return fmt.Errorf("%s: no permission to read %s", side, path)
 	}
 	return fmt.Errorf("%s: %w", side, err)
-}
-
-// OpenFolder records a folder comparison in the recent list. The folder
-// view itself arrives in Phase 5.
-func (a *App) OpenFolder(left, right string) error {
-	if _, err := a.Classify(left, right); err != nil {
-		return err
-	}
-	a.addRecent(settings.Folder, left, right)
-	return nil
 }
 
 func (a *App) addRecent(kind settings.Kind, left, right string) {

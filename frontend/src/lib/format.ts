@@ -49,3 +49,11 @@ export function shortenPath(p: string, max = 48): string {
   }
   return `…${sep}${out}`;
 }
+
+/** A file time as "2026-11-29 14:05" in local time ("" for none). */
+export function formatDateTime(iso: string): string {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime()) || d.getFullYear() < 1900) return "";
+  const p = (n: number) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`;
+}

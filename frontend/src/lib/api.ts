@@ -5,7 +5,15 @@
 // generated wailsjs bindings, so the frontend builds without a Wails run.
 
 import type {
+  ApplyOptions,
+  ApplyResult,
   ConstraintSet,
+  FolderAction,
+  FolderOptions,
+  FolderPlan,
+  FolderProgress,
+  FolderView,
+  PlanRequest,
   DiffData,
   FileChange,
   FormatChange,
@@ -33,7 +41,17 @@ interface Backend {
   ReloadText(id: number, side: SideName | "both", encoding: string): Promise<TextView>;
   LineDiff(left: string, right: string): Promise<LineSpans>;
   BrowseSave(title: string, start: string): Promise<string>;
-  OpenFolder(left: string, right: string): Promise<void>;
+  OpenFolder(left: string, right: string, kind: Kind): Promise<number>;
+  ScanFolder(id: number, opts: FolderOptions | null): Promise<FolderView>;
+  CancelFolder(id: number): Promise<void>;
+  CloseFolder(id: number): Promise<void>;
+  FolderPlan(id: number, req: PlanRequest): Promise<FolderPlan>;
+  FolderApply(id: number, actions: FolderAction[], o: ApplyOptions, title: string): Promise<ApplyResult>;
+  FolderRename(id: number, side: SideName, key: string, name: string): Promise<FolderView>;
+  FolderMakeDir(id: number, side: SideName, parentKey: string, name: string): Promise<FolderView>;
+  FolderTouch(id: number, side: SideName, keys: string[], mode: "now" | "other"): Promise<FolderView>;
+  FolderAlign(id: number, leftKey: string, rightKey: string): Promise<FolderView>;
+  FolderUnalign(id: number, key: string): Promise<FolderView>;
   Settings(): Promise<Settings>;
   SaveSettings(s: Settings): Promise<Settings>;
   Recent(): Promise<Recent[]>;
@@ -88,7 +106,21 @@ export const api = {
   reloadText: (id: number, side: SideName | "both", encoding = "") => call((b) => b.ReloadText(id, side, encoding)),
   lineDiff: (left: string, right: string) => call((b) => b.LineDiff(left, right)),
   browseSave: (title: string, start = "") => call((b) => b.BrowseSave(title, start)),
-  openFolder: (left: string, right: string) => call((b) => b.OpenFolder(left, right)),
+  openFolder: (left: string, right: string, kind: Kind = "folder") => call((b) => b.OpenFolder(left, right, kind)),
+  scanFolder: (id: number, opts: FolderOptions | null = null) => call((b) => b.ScanFolder(id, opts)),
+  cancelFolder: (id: number) => call((b) => b.CancelFolder(id)),
+  closeFolder: (id: number) => call((b) => b.CloseFolder(id)),
+  folderPlan: (id: number, req: PlanRequest) => call((b) => b.FolderPlan(id, req)),
+  folderApply: (id: number, actions: FolderAction[], o: ApplyOptions, title: string) =>
+    call((b) => b.FolderApply(id, actions, o, title)),
+  folderRename: (id: number, side: SideName, key: string, name: string) =>
+    call((b) => b.FolderRename(id, side, key, name)),
+  folderMakeDir: (id: number, side: SideName, parentKey: string, name: string) =>
+    call((b) => b.FolderMakeDir(id, side, parentKey, name)),
+  folderTouch: (id: number, side: SideName, keys: string[], mode: "now" | "other") =>
+    call((b) => b.FolderTouch(id, side, keys, mode)),
+  folderAlign: (id: number, leftKey: string, rightKey: string) => call((b) => b.FolderAlign(id, leftKey, rightKey)),
+  folderUnalign: (id: number, key: string) => call((b) => b.FolderUnalign(id, key)),
   settings: () => call((b) => b.Settings()),
   saveSettings: (s: Settings) => call((b) => b.SaveSettings(s)),
   recent: () => call((b) => b.Recent()),
@@ -115,6 +147,12 @@ export function onFileDrop(cb: (x: number, y: number, paths: string[]) => void):
 export function onFileChanged(cb: (c: FileChange) => void): () => void {
   if (!window.runtime?.EventsOnMultiple) return () => {};
   return window.runtime.EventsOnMultiple("file-changed", (d) => cb(d as FileChange), -1);
+}
+
+/** Listens for folder scan and operation progress; returns a function that stops. */
+export function onFolderProgress(cb: (p: FolderProgress) => void): () => void {
+  if (!window.runtime?.EventsOnMultiple) return () => {};
+  return window.runtime.EventsOnMultiple("folder-progress", (d) => cb(d as FolderProgress), -1);
 }
 
 /**

@@ -45,6 +45,12 @@ func TestDiffExitCodes(t *testing.T) {
 		{"intraline char", []string{"diff", "-json", "-intraline", "char", td + "/left.txt", td + "/right.txt"}, exitDiffer},
 		{"intraline none", []string{"diff", "-json", "-intraline", "none", td + "/left.txt", td + "/right.txt"}, exitDiffer},
 		{"unknown intraline", []string{"diff", "-intraline", "line", td + "/left.txt", td + "/right.txt"}, exitError},
+		{"folders same", []string{"folders", "../../internal/fsx", "../../internal/fsx"}, exitSame},
+		{"folders differ", []string{"folders", "-method", "content", "../../internal/fsx", "../../internal/ui"}, exitDiffer},
+		{"folders sync preview", []string{"folders", "-sync", "mirror-right", "../../internal/fsx", "../../internal/ui"}, exitDiffer},
+		{"folders bad mode", []string{"folders", "-sync", "sideways", "../../internal/fsx", "../../internal/ui"}, exitError},
+		{"folders missing", []string{"folders", td, td + "/nope"}, exitError},
+		{"folders one arg", []string{"folders", td}, exitError},
 		{"help", []string{"help"}, exitSame},
 		{"version", []string{"version"}, exitSame},
 	}
