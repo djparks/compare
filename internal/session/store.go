@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"compare/internal/fsx"
+	"compare/internal/table"
 )
 
 // SchemaVersion is the version of sessions.json this code writes. Bump it
@@ -41,6 +42,7 @@ const (
 	Text   = "text"
 	Folder = "folder"
 	Sync   = "sync"
+	Table  = "table"
 )
 
 // Session is one comparison's saved state. A session without a name is
@@ -62,6 +64,14 @@ type Session struct {
 	Text   *TextState   `json:"text,omitempty"`
 	Folder *FolderState `json:"folder,omitempty"`
 	Sync   *SyncState   `json:"sync,omitempty"`
+	Table  *TableState  `json:"table,omitempty"`
+}
+
+// TableState is a table comparison's options (key columns, delimiter, …).
+type TableState struct {
+	Options table.Options `json:"options"`
+	// Filter is the row filter ("all", "diffs", "same", "orphans").
+	Filter string `json:"filter,omitempty"`
 }
 
 // TextState is a text comparison's state: alignments, isolations and rules
@@ -72,6 +82,14 @@ type TextState struct {
 	Filter string `json:"filter,omitempty"`
 	// Minor counts unimportant differences as differences.
 	Minor bool `json:"minor,omitempty"`
+	// Bookmarks are bookmarked lines, by content.
+	Bookmarks []Bookmark `json:"bookmarks,omitempty"`
+}
+
+// Bookmark is a bookmarked line on one side ("left" or "right").
+type Bookmark struct {
+	Side string  `json:"side"`
+	Line LineRef `json:"line"`
 }
 
 // FolderState is a folder comparison's state.

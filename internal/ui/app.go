@@ -18,9 +18,11 @@ import (
 
 	"github.com/wailsapp/wails/v2/pkg/runtime"
 
+	"compare/internal/fsx"
 	"compare/internal/rules"
 	"compare/internal/session"
 	"compare/internal/settings"
+	"compare/internal/table"
 	"compare/internal/watch"
 )
 
@@ -185,10 +187,17 @@ func (a *App) Classify(left, right string) (settings.Kind, error) {
 	if err != nil {
 		return "", describe("right", right, err)
 	}
+	// Archives (zip, tar) open as folders, against a folder or another
+	// archive.
+	ldir := li.IsDir() || fsx.IsArchive(left)
+	rdir := ri.IsDir() || fsx.IsArchive(right)
 	switch {
-	case li.IsDir() && ri.IsDir():
+	case ldir && rdir:
 		return settings.Folder, nil
 	case !li.IsDir() && !ri.IsDir():
+		if table.IsTable(left) && table.IsTable(right) {
+			return settings.Table, nil
+		}
 		return settings.Text, nil
 	}
 	return "", errors.New("can't compare a file with a folder")

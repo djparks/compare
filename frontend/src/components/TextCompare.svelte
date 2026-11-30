@@ -19,6 +19,7 @@
   import ReplacementsDialog from "./ReplacementsDialog.svelte";
   import SessionDialog from "./SessionDialog.svelte";
   import { guessReplacement, movedPartner } from "../lib/rulesui";
+  import { languageFor, type LangKey } from "../lib/languages";
   import LineDetails from "./LineDetails.svelte";
   import OverviewMap from "./OverviewMap.svelte";
 
@@ -77,6 +78,12 @@
   let repDialog = $state<{ prefill: { left: string; right: string } | null } | null>(null);
   let typeNames = $derived((settings?.fileTypes ?? []).map((t) => t.name));
   let tabWidth = $derived(typeTabWidth || (settings?.tabWidth ?? 4));
+  // Syntax highlighting mode per side, by file name.
+  let languages = $derived<[LangKey | null, LangKey | null]>(
+    settings?.syntax === false ? [null, null] : [languageFor(info[0]?.path ?? tab.left), languageFor(info[1]?.path ?? tab.right)],
+  );
+  /** A command's first shortcut, for menus and tooltips. */
+  const key = (cmd: string) => app.keymap.label(cmd);
   // Text made by a converter can't be saved over the original: read-only.
   $effect(() => {
     for (const i of [0, 1] as const) if (info[i]?.converter && !readOnly[i]) readOnly[i] = true;
@@ -141,7 +148,7 @@
   });
 
   function viewConfig(): ViewConfig {
-    return { lineHeight: lineH, wrap, whitespace, tabWidth, readOnly: [readOnly[0], readOnly[1]] };
+    return { lineHeight: lineH, wrap, whitespace, tabWidth, readOnly: [readOnly[0], readOnly[1]], languages };
   }
 
   async function load(left: string, right: string) {
@@ -180,7 +187,10 @@
     app.bind(tab.id, v.session ? { id: v.session.id, name: v.session.name } : null);
     binary = v.left.binary || v.right.binary;
     cursorRow = -1;
-    if (!binary) panes?.load(v.leftLines, v.rightLines, v);
+    if (!binary) {
+      panes?.load(v.leftLines, v.rightLines, v);
+      for (const s of [1, 2] as const) panes?.pane(s).setBookmarks(v.bookmarks.filter((b) => b.side === NAMES[s]).map((b) => b.line));
+    }
     applyMeta(v);
   }
 
@@ -206,6 +216,8 @@
     }
     panes?.setDiff(d);
     applyMeta(d);
+    // Bookmarks moved with the edits; keep the session's copy in step.
+    if (bookmarkCount() > 0) saveBookmarks();
     if (panes) cursorRow = panes.cursorRow(focusSide);
   }
 
@@ -249,6 +261,114 @@
   /** Waits until the rows match the documents. */
   async function flush() {
     for (let i = 0; i < 5 && panes && (edited.size > 0 || panes.stale()); i++) await queueRediff();
+  }
+
+  // --- bookmarks, find, commands --------------------------------------------
+
+  function bookmarkCount(): number {
+    return panes ? panes.pane(1).bookmarks().length + panes.pane(2).bookmarks().length : 0;
+  }
+
+  function saveBookmarks() {
+    if (!panes || !id) return;
+    const list = ([1, 2] as const).flatMap((s) => panes!.pane(s).bookmarks().map((line) => ({ side: NAMES[s], line })));
+    void api.setBookmarks(id, list).catch(() => {});
+  }
+
+  function toggleBookmark(side: Side = focusSide) {
+    if (!panes || !id) return;
+    const p = panes.pane(side);
+    p.toggleBookmark(p.cursorLine());
+    saveBookmarks();
+  }
+
+  /** Jumps to the next (dir 1) or previous (-1) bookmark, across both sides in row order. */
+  function goToBookmark(dir: 1 | -1) {
+    if (!panes) return;
+    const marks = ([1, 2] as const)
+      .flatMap((s) => panes!.pane(s).bookmarks().map((line) => ({ s, row: panes!.rowOfLine(s, line) })))
+      .sort((a, b) => a.row - b.row);
+    if (marks.length === 0) {
+      app.toast(`No bookmarks yet: ${key("bookmark.toggle") || "the context menu"} adds one.`, "info");
+      return;
+    }
+    const at = cursorRow;
+    const next = dir > 0 ? (marks.find((m) => m.row > at) ?? marks[0]!) : ([...marks].reverse().find((m) => m.row < at) ?? marks[marks.length - 1]!);
+    panes.scrollToRow(next.row);
+    panes.pane(next.s).view.focus();
+  }
+
+  let hex = $state<{ step(d: number): void }>();
+
+  /** Runs a keyboard command (see lib/keymap.ts); false when it doesn't apply here. */
+  function runCommand(cmd: string): boolean {
+    if (menu) return false;
+    if (binary) {
+      if (cmd === "diff.next" || cmd === "diff.prev") hex?.step(cmd === "diff.next" ? 1 : -1);
+      else if (cmd === "reload") void reload("both");
+      else return false;
+      return true;
+    }
+    const p = panes?.pane(focusSide);
+    switch (cmd) {
+      case "diff.next":
+        goTo("next");
+        break;
+      case "diff.prev":
+        goTo("prev");
+        break;
+      case "diff.first":
+        goTo("first");
+        break;
+      case "diff.last":
+        goTo("last");
+        break;
+      case "reload":
+        void reload("both");
+        break;
+      case "save":
+        void saveAll();
+        break;
+      case "saveAs":
+        void save(focusSide, true);
+        break;
+      case "copy.right":
+        void copySection(1);
+        break;
+      case "copy.left":
+        void copySection(2);
+        break;
+      case "swap":
+        void setPaths(tab.right, tab.left);
+        break;
+      case "find":
+        p?.openSearch();
+        break;
+      case "replace":
+        p?.openSearch(true);
+        break;
+      case "findNext":
+        p?.findNext();
+        break;
+      case "findPrev":
+        p?.findPrevious();
+        break;
+      case "gotoLine":
+        p?.gotoLine();
+        break;
+      case "bookmark.toggle":
+        toggleBookmark();
+        break;
+      case "bookmark.next":
+        goToBookmark(1);
+        break;
+      case "bookmark.prev":
+        goToBookmark(-1);
+        break;
+      default:
+        return false;
+    }
+    return true;
   }
 
   // --- session -------------------------------------------------------------
@@ -405,6 +525,7 @@
         delete banners[side];
         info[s - 1] = s === 1 ? v.left : v.right;
         panes?.loadSide(s, s === 1 ? v.leftLines : v.rightLines, v);
+        panes?.pane(s).setBookmarks(v.bookmarks.filter((b) => b.side === NAMES[s]).map((b) => b.line));
         applyMeta(v);
       }
     } catch (e) {
@@ -636,12 +757,22 @@
         "separator",
         {
           label: `Copy to ${dir}`,
-          shortcut: `${MOD}${ALT}${side === 1 ? "→" : "←"}`,
+          shortcut: key(side === 1 ? "copy.right" : "copy.left"),
           disabled: !inHunk || ro,
           action: () => void copySection(side, row),
         },
         { label: `Copy Line to ${dir}`, disabled: row < 0 || ro, action: () => void copyLine(side, row) },
         { label: `Copy All to ${dir}`, disabled: ro, action: () => void copyAll(side) },
+        "separator",
+        {
+          label: p.bookmarks().includes(p.cursorLine()) ? "Remove Bookmark" : "Add Bookmark",
+          shortcut: key("bookmark.toggle"),
+          disabled: !id,
+          action: () => toggleBookmark(side),
+        },
+        { label: "Find…", shortcut: key("find"), action: () => p.openSearch() },
+        { label: "Replace…", shortcut: key("replace"), disabled: readOnly[side - 1], action: () => p.openSearch(true) },
+        { label: "Go to Line…", shortcut: key("gotoLine"), action: () => p.gotoLine() },
         "separator",
         { label: "Increase Indent", disabled: readOnly[side - 1], action: () => p.indentMore() },
         { label: "Decrease Indent", disabled: readOnly[side - 1], action: () => p.indentLess() },
@@ -758,6 +889,7 @@
     );
     rev++;
     app.setGuard(tab.id, closeGuard);
+    app.setCommands(tab.id, runCommand);
 
     const zone = (side: "left" | "right") => (paths: string[]) => {
       if (paths.length === 2) void setPaths(paths[0]!, paths[1]!);
@@ -779,36 +911,16 @@
   onDestroy(() => {
     clearTimeout(timer);
     app.setGuard(tab.id, null);
+    app.setCommands(tab.id, null);
     if (id) void api.closeText(id);
     panes?.destroy();
     panes = null;
   });
 
+  // Commands come from the app's keymap (runCommand); only Escape, which
+  // cancels a pending Align With, is handled here.
   function onKeydown(e: KeyboardEvent) {
-    if (active && !menu && !app.question && e.key === "Escape" && panes?.pending) {
-      panes.cancelAlign();
-      return;
-    }
-    if (!active || app.settingsOpen || app.question || menu || e.defaultPrevented) return;
-    const mod = e.metaKey || e.ctrlKey;
-    const key = e.key;
-    if (key === "F8" || (e.altKey && !mod && key === "ArrowDown")) {
-      e.preventDefault();
-      goTo(e.shiftKey && key === "F8" ? "last" : "next");
-    } else if (key === "F7" || (e.altKey && !mod && key === "ArrowUp")) {
-      e.preventDefault();
-      goTo(e.shiftKey && key === "F7" ? "first" : "prev");
-    } else if (key === "F5" || (mod && !e.shiftKey && key.toLowerCase() === "r")) {
-      e.preventDefault(); // otherwise the web view reloads the whole app
-      void reload("both");
-    } else if (mod && key.toLowerCase() === "s") {
-      e.preventDefault();
-      if (e.shiftKey) void save(focusSide, true);
-      else void saveAll();
-    } else if (mod && e.altKey && (key === "ArrowRight" || key === "ArrowLeft")) {
-      e.preventDefault();
-      void copySection(key === "ArrowRight" ? 1 : 2);
-    }
+    if (active && !menu && !app.question && e.key === "Escape" && panes?.pending) panes.cancelAlign();
   }
 
   function infoFor(side: Side): FileInfo | null {
@@ -862,7 +974,7 @@
             disabled={!id || !!info[side - 1]?.converter}>{readOnly[side - 1] ? "🔒" : "🔓"}</button
           >
           <button onclick={() => save(side)} disabled={!id || !!info[side - 1]?.converter || (!dirty[side - 1] && !banners[name]?.deleted)}
-            title="Save the {name} file ({MOD}S saves both)">Save</button>
+            title="Save the {name} file ({key('save')} saves both)">Save</button>
           <button onclick={() => save(side, true)} disabled={!id} title="Save the {name} file under another name">Save As…</button>
         </div>
         <FileInfoBar
@@ -892,10 +1004,10 @@
 
   <div class="toolbar">
     <div class="group">
-      <button onclick={() => goTo("first")} disabled={counted.length === 0} title="First difference (Shift+F7)">⤒</button>
-      <button onclick={() => goTo("prev")} disabled={counted.length === 0} title="Previous difference (F7)">↑ Prev</button>
-      <button onclick={() => goTo("next")} disabled={counted.length === 0} title="Next difference (F8)">↓ Next</button>
-      <button onclick={() => goTo("last")} disabled={counted.length === 0} title="Last difference (Shift+F8)">⤓</button>
+      <button onclick={() => goTo("first")} disabled={counted.length === 0} title="First difference ({key('diff.first')})">⤒</button>
+      <button onclick={() => goTo("prev")} disabled={counted.length === 0} title="Previous difference ({key('diff.prev')})">↑ Prev</button>
+      <button onclick={() => goTo("next")} disabled={counted.length === 0} title="Next difference ({key('diff.next')})">↓ Next</button>
+      <button onclick={() => goTo("last")} disabled={counted.length === 0} title="Last difference ({key('diff.last')})">⤓</button>
     </div>
     <div class="group seg" role="radiogroup" aria-label="View filter">
       {#each FILTERS as f (f.mode)}
@@ -909,8 +1021,8 @@
         title="Minor: count ignored (unimportant) differences as differences">Minor</button>
     </div>
     <div class="group">
-      <button onclick={() => copySection(1)} disabled={!id || currentHunk < 0 && hunkAt(allHunks, cursorRow) < 0} title="Copy this difference to the right ({MOD}{ALT}→)">Copy →</button>
-      <button onclick={() => copySection(2)} disabled={!id || currentHunk < 0 && hunkAt(allHunks, cursorRow) < 0} title="Copy this difference to the left ({MOD}{ALT}←)">← Copy</button>
+      <button onclick={() => copySection(1)} disabled={!id || currentHunk < 0 && hunkAt(allHunks, cursorRow) < 0} title="Copy this difference to the right ({key('copy.right')})">Copy →</button>
+      <button onclick={() => copySection(2)} disabled={!id || currentHunk < 0 && hunkAt(allHunks, cursorRow) < 0} title="Copy this difference to the left ({key('copy.left')})">← Copy</button>
     </div>
     <div class="group">
       <button class:on={wrap} aria-pressed={wrap} onclick={() => toggle("wordWrap")} title="Wrap long lines">Wrap</button>
@@ -919,7 +1031,10 @@
     </div>
     <div class="group">
       <button onclick={() => setPaths(tab.right, tab.left)} title="Swap sides">⇄ Swap</button>
-      <button onclick={() => reload("both")} title="Reload both files (F5)">⟳ Reload</button>
+      <button onclick={() => reload("both")} title="Reload both files ({key('reload')})">⟳ Reload</button>
+      {#if /\.(csv|tsv|tab)$/i.test(tab.left) && /\.(csv|tsv|tab)$/i.test(tab.right)}
+        <button onclick={() => app.open({ kind: "table", left: tab.left, right: tab.right })} title="Compare as tables: rows by key, cell by cell">Open as Table</button>
+      {/if}
     </div>
     {#if loading}<span class="muted">Comparing…</span>{/if}
   </div>
@@ -927,7 +1042,7 @@
   {#if error}
     <div class="message error" role="alert">{error}</div>
   {:else if binary}
-    <HexView left={tab.left} right={tab.right} {active} />
+    <HexView bind:this={hex} left={tab.left} right={tab.right} />
   {/if}
   <div class="panes" hidden={!!error || binary}>
     <div class="pane" data-drop={`left-${tab.id}`} bind:this={leftEl}></div>

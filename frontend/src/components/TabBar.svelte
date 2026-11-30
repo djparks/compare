@@ -19,7 +19,7 @@
           title={tab.kind === "home" ? "Home" : `${tab.left}\n${tab.right}`}
           onclick={() => app.activate(tab.id)}
         >
-          {#if tab.kind === "home"}⌂ {:else if tab.kind === "folder"}📁 {/if}{tabTitle(tab)}{#if app.dirty[tab.id]}<span class="dot" title="Unsaved changes"> ●</span>{/if}
+          {#if tab.kind === "home"}⌂ {:else if tab.kind === "folder"}📁 {:else if tab.kind === "table"}▦ {/if}{tabTitle(tab)}{#if app.dirty[tab.id]}<span class="dot" title="Unsaved changes"> ●</span>{/if}
         </button>
         {#if tab.kind !== "home"}
           <button class="close icon" aria-label="Close {tabTitle(tab)}" onclick={() => app.requestClose(tab.id)}>×</button>

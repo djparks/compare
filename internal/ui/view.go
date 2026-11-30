@@ -106,6 +106,8 @@ type TextView struct {
 	Session *SessionInfo `json:"session,omitempty"`
 	Filter  string       `json:"filter"`
 	Minor   bool         `json:"minor"`
+	// Bookmarks are the saved bookmarks, by current line numbers.
+	Bookmarks []BookmarkSpec `json:"bookmarks"`
 }
 
 // loadSide loads one side of a comparison. force, when not nil, decodes

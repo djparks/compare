@@ -5,6 +5,7 @@
   import { app, errorText } from "../lib/state.svelte";
   import type { CompareOptions, Settings } from "../lib/types";
   import FileTypesEditor from "./FileTypesEditor.svelte";
+  import KeymapEditor from "./KeymapEditor.svelte";
 
   let dialog = $state<HTMLDialogElement>();
   // Edit a copy; Cancel discards it.
@@ -80,6 +81,15 @@
         Tab width
         <input type="number" min="1" max="16" bind:value={draft.tabWidth} />
       </label>
+      <label class="check"><input type="checkbox" bind:checked={draft.syntax} /> Syntax highlighting</label>
+      <label>
+        Interface font
+        <input type="text" bind:value={draft.uiFontFamily} placeholder="System font" spellcheck="false" />
+      </label>
+      <label>
+        Interface font size
+        <input type="number" min="0" max="24" bind:value={draft.uiFontSize} title="0 uses the default (13)" />
+      </label>
     </fieldset>
 
     <fieldset>
@@ -149,6 +159,11 @@
         </div>
       {/each}
       <div><button type="button" onclick={() => draft.converters.push({ name: "", patterns: [], command: "" })}>+ Add Converter</button></div>
+    </fieldset>
+
+    <fieldset>
+      <legend>Keyboard</legend>
+      <KeymapEditor bind:keymap={draft.keymap} />
     </fieldset>
 
     <div class="buttons">

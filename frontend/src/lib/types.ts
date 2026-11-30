@@ -2,7 +2,7 @@
 // internal/settings, internal/rules). Keep field names in sync with their
 // json tags.
 
-export type Kind = "text" | "folder" | "sync";
+export type Kind = "text" | "folder" | "sync" | "table";
 
 export interface TabSpec {
   kind: Kind;
@@ -45,6 +45,11 @@ export interface Settings {
   version: number;
   theme: "system" | "light" | "dark";
   fontFamily: string;
+  /** Interface font ("" and 0: the system font, 13 px). */
+  uiFontFamily: string;
+  uiFontSize: number;
+  syntax: boolean;
+  keymap: { preset: "default" | "bc"; custom: Record<string, string[]> };
   fontSize: number;
   tabWidth: number;
   compare: CompareOptions;
@@ -181,6 +186,8 @@ export interface TextView extends DiffData {
   /** The saved view: filter and Minor. */
   filter: string;
   minor: boolean;
+  /** Saved bookmarks, by current line numbers. */
+  bookmarks: { side: SideName; line: number }[];
   /** Comparison id for later calls; 0 for binary files (not editable). */
   id: number;
   left: FileInfo;
@@ -296,6 +303,9 @@ export interface FolderView {
   right: string;
   rows: FolderRow[];
   status: FolderStatus;
+  /** The folders compared (an archive's extraction folder) and read-only sides. */
+  roots: [string, string];
+  readOnly: [boolean, boolean];
   totals: FolderCounts;
   caseInsensitive: boolean;
   options: FolderOptions;
@@ -396,4 +406,51 @@ export interface FolderOpen {
   sync?: SyncChoices;
   options: FolderOptions;
   notice?: string;
+}
+
+// --- table comparisons (internal/table, internal/ui/tables.go) -------------
+
+export interface TableOptions {
+  /** "" detects it. */
+  delimiter: string;
+  header: boolean;
+  /** Key columns, as indexes into the result's columns. */
+  keys: number[];
+  ignoreCase: boolean;
+  trimSpace: boolean;
+}
+
+export interface TableData {
+  header: string[] | null;
+  rows: string[][];
+  delimiter: string;
+}
+
+export interface TableColumn {
+  name: string;
+  /** Index in each table, or -1 when that table lacks the column. */
+  left: number;
+  right: number;
+}
+
+/** kind: 0 same, 1 changed, 2 left-only, 3 right-only; rows -1 when missing. */
+export interface TableRow {
+  kind: 0 | 1 | 2 | 3;
+  left: number;
+  right: number;
+  /** Differing columns (indexes into columns). */
+  diff?: number[];
+}
+
+export interface TableView {
+  left: FileInfo;
+  right: FileInfo;
+  leftData: TableData;
+  rightData: TableData;
+  result: { columns: TableColumn[]; rows: TableRow[]; duplicateKeys: number };
+  options: TableOptions;
+  filter: string;
+  session?: SessionInfo;
+  notice?: string;
+  millis: number;
 }

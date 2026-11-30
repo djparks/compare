@@ -9,6 +9,8 @@ import type {
   ApplyResult,
   BinaryView,
   FileType,
+  TableOptions,
+  TableView,
   Replacement,
   ConstraintSet,
   FolderAction,
@@ -53,6 +55,9 @@ interface Backend {
   DeleteSession(id: string): Promise<void>;
   OpenSession(id: string): Promise<TabSpec>;
   SetTextView(id: number, filter: string, minor: boolean): Promise<void>;
+  SetBookmarks(id: number, list: { side: SideName; line: number }[]): Promise<void>;
+  CompareTable(req: { left: string; right: string; options: TableOptions | null; filter: string | null; session: string }): Promise<TableView>;
+  SaveTableSession(left: string, right: string, opts: TableOptions, filter: string, name: string, group: string): Promise<SessionInfo>;
   SetFolderFilter(id: number, filter: string): Promise<void>;
   SetSyncChoices(id: number, choices: SyncChoices): Promise<void>;
   ScanFolder(id: number, opts: FolderOptions | null): Promise<FolderView>;
@@ -154,6 +159,11 @@ export const api = {
   deleteSession: (id: string) => call((b) => b.DeleteSession(id)),
   openSession: (id: string) => call((b) => b.OpenSession(id)),
   setTextView: (id: number, filter: string, minor: boolean) => call((b) => b.SetTextView(id, filter, minor)),
+  setBookmarks: (id: number, list: { side: SideName; line: number }[]) => call((b) => b.SetBookmarks(id, list)),
+  compareTable: (left: string, right: string, options: TableOptions | null = null, filter: string | null = null, session = "") =>
+    call((b) => b.CompareTable({ left, right, options, filter, session })),
+  saveTableSession: (left: string, right: string, opts: TableOptions, filter: string, name: string, group: string) =>
+    call((b) => b.SaveTableSession(left, right, opts, filter, name, group)),
   setFolderFilter: (id: number, filter: string) => call((b) => b.SetFolderFilter(id, filter)),
   setSyncChoices: (id: number, choices: SyncChoices) => call((b) => b.SetSyncChoices(id, choices)),
   scanFolder: (id: number, opts: FolderOptions | null = null) => call((b) => b.ScanFolder(id, opts)),

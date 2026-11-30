@@ -7,6 +7,7 @@
   import type { Kind } from "./lib/types";
   import FolderCompare from "./components/FolderCompare.svelte";
   import FolderSync from "./components/FolderSync.svelte";
+  import TableCompare from "./components/TableCompare.svelte";
   import Home from "./components/Home.svelte";
   import SettingsDialog from "./components/SettingsDialog.svelte";
   import TabBar from "./components/TabBar.svelte";
@@ -63,22 +64,40 @@
     }
   }
 
+  // One place turns keys into commands (Settings › Keyboard). It listens
+  // in the capture phase, so app shortcuts win over the editor's own
+  // bindings; commands go to the active tab unless they're global.
   function onKeydown(e: KeyboardEvent) {
-    const mod = e.metaKey || e.ctrlKey;
-    if (mod && e.key.toLowerCase() === "w") {
+    if (app.settingsOpen || app.question || document.querySelector("dialog[open]")) return;
+    const cmd = app.keymap.command(e);
+    if (!cmd) return;
+    let handled = true;
+    switch (cmd) {
+      case "tab.close":
+        void app.requestClose(app.tabs.active);
+        break;
+      case "tab.next":
+        app.cycle(1);
+        break;
+      case "tab.prev":
+        app.cycle(-1);
+        break;
+      case "settings":
+        app.settingsOpen = true;
+        break;
+      default:
+        handled = app.runCommand(cmd);
+    }
+    if (handled) {
       e.preventDefault();
-      void app.requestClose(app.tabs.active);
-    } else if (e.ctrlKey && e.key === "Tab") {
-      e.preventDefault();
-      app.cycle(e.shiftKey ? -1 : 1);
-    } else if (mod && e.key === ",") {
-      e.preventDefault();
-      app.settingsOpen = true;
+      e.stopPropagation();
+    } else if (cmd === "reload") {
+      e.preventDefault(); // ⌘R / F5 would reload the whole web view
     }
   }
 </script>
 
-<svelte:window onkeydown={onKeydown} />
+<svelte:window onkeydowncapture={onKeydown} />
 
 <div class="shell" data-drop="app">
   <TabBar />
@@ -90,6 +109,8 @@
           <Home onopen={openPaths} />
         {:else if tab.kind === "text"}
           <TextCompare {tab} active={tab.id === app.tabs.active} />
+        {:else if tab.kind === "table"}
+          <TableCompare {tab} />
         {:else if tab.kind === "folder"}
           <FolderCompare {tab} active={tab.id === app.tabs.active} />
         {:else}

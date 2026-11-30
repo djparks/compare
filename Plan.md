@@ -646,6 +646,41 @@ These are the features that make the tool smart, so budget extra time for them.
 - **Table compare** for CSV/TSV with key columns, so rows are matched by key instead of position. *(new)*
 - Themes (dark and light), configurable fonts, and keyboard shortcut mapping (with a BC-compatible preset).
 
+**Status (2026-11-30): all five implemented and tested (Go and frontend), and the frontend builds. Not yet checked in the running app: `wails dev` exited after the Go changes again.**
+- **New packages** (pinned exactly, each released more than two weeks earlier): `@codemirror/search` 6.7.2 and `@codemirror/legacy-modes` 6.5.5. `@codemirror/language` 6.13.1 and `@lezer/highlight` 1.2.5 were already installed and are now direct dependencies. npm needs `--cache $TMPDIR/npmcache` in the sandbox.
+- **Syntax highlighting:** CodeMirror's stream-parser modes, about 30 languages picked by file name (`lib/languages.ts`, tested).
+  - Colors come from CSS classes (`tok-*`) with light and dark values. They're muted so diff colors stay readable, and unimportant rows stay grey.
+  - Settings › Appearance › Syntax highlighting turns it off.
+- **Find and replace, go to line, bookmarks:**
+  - Find/replace is CodeMirror's search panel, styled to the theme; replace is offered only when the side is editable. Go to line is CodeMirror's too.
+  - Bookmarks are a gutter marker per side that moves with edits. Toggle, next and previous work across both sides in row order.
+  - Bookmarks are saved in the session by content plus context (like alignments), so they survive outside edits and reloads, and swap sides with the pair.
+  - The context menu gained Add/Remove Bookmark, Find…, Replace… and Go to Line….
+- **Keyboard shortcuts** (`lib/keymap.ts`, tested):
+  - One dispatcher listens in the capture phase, so app shortcuts win over the editor's own keys. It routes commands to the active tab (text, folder, table, and the hex view's Prev/Next).
+  - 22 commands; the folder and table views also navigate differences.
+  - Two presets: **gocompare** (the earlier keys) and **Beyond Compare style** (⌘/Ctrl+N/P for differences, +R/+L to copy, +H to replace, +G for go to line, F3 for find next). *The BC bindings are from memory of BC's defaults; check them against BC's documentation.*
+  - Settings › Keyboard: pick a preset, then add a shortcut (click Add, press the keys) or remove one for any command. Overrides survive a preset switch, and clashes are reported.
+  - Keys are read by physical key, so ⌥ on macOS doesn't change a letter. Menus and tooltips show the shortcuts in effect.
+- **Fonts and themes:** system/light/dark and the code font existed. Added an interface font and size (Settings › Appearance).
+- **Table compare** (`internal/table`, new tab kind `table`):
+  - Opens automatically when both files are .csv/.tsv/.tab. Text and table views each have an "Open as" button for the other.
+  - The delimiter is detected (tab for .tsv; otherwise the most consistent of , ; | tab) or chosen. Header row is optional; with headers, columns are matched by name and extra columns are shown.
+  - **Key columns** pair rows by their values, even when reordered; without keys, rows pair by a line diff of whole rows.
+  - Cells compare exactly, or ignoring case and/or trimming spaces. Repeated keys pair in order, with a notice. Tables are capped at 500,000 rows.
+  - Side-by-side grid (virtualized), differing cells highlighted, key columns marked, and All/Diffs/Same/Orphans filters.
+  - Options and the filter are saved in the session (auto-saved and named).
+- **Archive compare:** zip (and jar/war/apk/docx/xlsx…), tar, tar.gz/tgz and tar.bz2 open as folders, against a folder or another archive. The archive is extracted to a temporary folder on the first scan, with progress and Cancel.
+  - Extraction keeps modification times (so size-and-time compare works) and skips entries that would land outside the folder ("zip slip"), links and special files. It's limited to 200,000 files and 8 GB.
+  - An archive side is **read-only**: copying into it, deleting, renaming, new folders, setting times, and syncs that would write to it are refused in Go, and disabled in menus and the toolbar. Copying out of an archive works.
+  - The temporary folder is removed when the tab closes. `gocompare folders` takes archives too.
+- **Tests:**
+  - table: key pairing (reordered, added and removed rows, extra columns), all keys matching when reordered, no keys, case and space options, duplicates, delimiter detection, ragged rows.
+  - fsx archives: zip and tar.gz extraction with times kept, zip-slip and absolute paths refused, links skipped, compared with a folder, limits, cancel.
+  - ui: table compare (classify, keys, remembered options and filter, named session, errors); archive folder compare (classify, read-only refusals, copying out, temporary folder removed); bookmarks persisting through an outside edit and a swap.
+  - Frontend: keymap (normalizing, physical keys, presets, overrides, clashes, display), languages, the table grid, and tab binding.
+- **Not done (deliberate):** keyboard-shortcut changes inside the folder tree's own keys (arrows, Enter, Delete stay fixed); editing a file opened from inside an archive (it's a temporary copy); xz archives (not in Go's standard library).
+
 ## Phase 10: Polish and Release
 
 1. Run large-file performance passes: profile, memory-map where useful, and cap intra-line diff on huge lines. (Virtualization moved to Phase 3.1.)

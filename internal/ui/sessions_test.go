@@ -150,3 +150,30 @@ func TestSessionFromCommandLine(t *testing.T) {
 		t.Errorf("unknown session: %+v", st)
 	}
 }
+
+func TestBookmarksPersist(t *testing.T) {
+	dir := t.TempDir()
+	l, r := write(t, dir, "a.txt", "one\ntwo\nthree\n"), write(t, dir, "b.txt", "uno\ndos\n")
+	a := newApp(t)
+	v, _ := a.CompareText(l, r, "")
+	if len(v.Bookmarks) != 0 {
+		t.Fatalf("fresh: %v", v.Bookmarks)
+	}
+	if err := a.SetBookmarks(v.ID, []BookmarkSpec{{Side: "left", Line: 2}, {Side: "right", Line: 1}, {Side: "right", Line: 9}, {Side: "up", Line: 1}}); err != nil {
+		t.Fatal(err)
+	}
+	a.CloseText(v.ID)
+	// A line inserted above: the bookmark follows "two".
+	write(t, dir, "a.txt", "zero\none\ntwo\nthree\n")
+	v, _ = a.CompareText(l, r, "")
+	want := []BookmarkSpec{{Side: "left", Line: 3}, {Side: "right", Line: 1}}
+	if len(v.Bookmarks) != 2 || v.Bookmarks[0] != want[0] || v.Bookmarks[1] != want[1] {
+		t.Errorf("restored %v, want %v", v.Bookmarks, want)
+	}
+	// Swapped: sides swap.
+	a.CloseText(v.ID)
+	sw, _ := a.CompareText(r, l, "")
+	if len(sw.Bookmarks) != 2 || sw.Bookmarks[0].Side != "right" || sw.Bookmarks[1].Side != "left" {
+		t.Errorf("swapped %v", sw.Bookmarks)
+	}
+}

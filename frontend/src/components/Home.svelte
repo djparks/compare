@@ -147,7 +147,7 @@
           {#each list as x (x.id)}
             <li>
               <button class="entry" title={`${x.left}\n${x.right}`} onclick={() => openSession(x)}>
-                <span class="kind">{x.kind === "sync" ? "🔄" : x.kind === "folder" ? "📁" : "📄"}</span>
+                <span class="kind">{x.kind === "sync" ? "🔄" : x.kind === "folder" ? "📁" : x.kind === "table" ? "▦" : "📄"}</span>
                 <span class="paths">
                   <span class="names">{x.name}</span>
                   <span class="dirs">{baseName(x.left)} ↔ {baseName(x.right)}</span>
@@ -177,7 +177,7 @@
           {@const rd = dirName(r.right)}
           <li>
             <button class="entry" title={`${r.left}\n${r.right}`} onclick={() => onopen(r.left, r.right, r.kind)}>
-              <span class="kind">{r.kind === "sync" ? "🔄" : r.kind === "folder" ? "📁" : "📄"}</span>
+              <span class="kind">{r.kind === "sync" ? "🔄" : r.kind === "folder" ? "📁" : r.kind === "table" ? "▦" : "📄"}</span>
               <span class="paths">
                 <span class="names">{baseName(r.left)} ↔ {baseName(r.right)}</span>
                 <span class="dirs">{ld === rd ? shortenPath(ld) : `${shortenPath(ld, 36)}  ↔  ${shortenPath(rd, 36)}`}</span>

@@ -48,7 +48,7 @@ func TestSaveAndLoad(t *testing.T) {
 
 func TestInvalidValuesAreNormalized(t *testing.T) {
 	s := Open(t.TempDir())
-	saved, err := s.SaveSettings(Settings{Theme: "neon", FontSize: 500, Algorithm: "magic", Intraline: "line", TabWidth: 0, Fallback: "EBCDIC", LineDetails: true, ContextLines: -1, DetectMoves: true})
+	saved, err := s.SaveSettings(Settings{Theme: "neon", FontSize: 500, Algorithm: "magic", Intraline: "line", TabWidth: 0, Fallback: "EBCDIC", LineDetails: true, ContextLines: -1, DetectMoves: true, Syntax: true})
 	if err != nil {
 		t.Fatal(err)
 	}

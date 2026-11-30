@@ -8,7 +8,7 @@
   import { hexByte, hexOffset, printable, rangeIndexAt } from "../lib/hex";
   import type { BinaryView } from "../lib/types";
 
-  let { left, right, active }: { left: string; right: string; active: boolean } = $props();
+  let { left, right }: { left: string; right: string } = $props();
 
   const ROW_H = 20;
   const PER_ROW = 16;
@@ -62,7 +62,8 @@
     if (scroller) scroller.scrollTop = Math.max(0, row * ROW_H - scroller.clientHeight / 3);
   }
 
-  function step(delta: number) {
+  /** Moves to the next (1) or previous (-1) difference (keyboard commands call this). */
+  export function step(delta: number) {
     if (!view || !view.ranges.length) return;
     if (current < 0) {
       // From the first row on screen.
@@ -72,27 +73,15 @@
     } else goTo(current + delta);
   }
 
-  function onKey(e: KeyboardEvent) {
-    if (!active) return;
-    if (e.key === "F8") {
-      e.preventDefault();
-      step(1);
-    } else if (e.key === "F7") {
-      e.preventDefault();
-      step(-1);
-    }
-  }
 </script>
-
-<svelte:window onkeydown={onKey} />
 
 <div class="hex">
   {#if error}
     <div class="message error" role="alert">{error}</div>
   {:else if view}
     <div class="bar">
-      <button onclick={() => step(-1)} disabled={!view.ranges.length} title="Previous difference (F7)">↑ Prev</button>
-      <button onclick={() => step(1)} disabled={!view.ranges.length} title="Next difference (F8)">↓ Next</button>
+      <button onclick={() => step(-1)} disabled={!view.ranges.length} title="Previous difference">↑ Prev</button>
+      <button onclick={() => step(1)} disabled={!view.ranges.length} title="Next difference">↓ Next</button>
       <span>
         {#if view.identical}
           Binary files are identical ({formatSize(view.left.size)})

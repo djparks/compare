@@ -160,6 +160,10 @@
     };
   });
 
+  onMount(() => {
+    app.setCommands(tab.id, runCommand);
+    return () => app.setCommands(tab.id, null);
+  });
   onDestroy(() => s.close());
 
   function setPaths(l: string, r: string) {
@@ -238,7 +242,8 @@
       app.toast(`${r.name} is only on the ${r.left ? "left" : "right"}; there's nothing to compare it with.`, "info");
       return;
     }
-    app.open({ kind: "text", left: joinPath(view.left, r.left.path), right: joinPath(view.right, r.right.path) });
+    // Files open from the folders compared (an archive's extraction folder).
+    app.open({ kind: "text", left: joinPath(view.roots[0] || view.left, r.left.path), right: joinPath(view.roots[1] || view.right, r.right.path) });
   }
 
   function onListKey(e: KeyboardEvent) {
@@ -302,12 +307,47 @@
     }
   }
 
-  function onWindowKey(e: KeyboardEvent) {
-    if (!active || app.settingsOpen || app.question || menu || optionsOpen || e.defaultPrevented) return;
-    const mod = e.metaKey || e.ctrlKey;
-    if (e.key === "F5" || (mod && e.key.toLowerCase() === "r")) {
-      e.preventDefault();
-      void rescan();
+  /** Runs a keyboard command (see lib/keymap.ts); false when it doesn't apply here. */
+  function runCommand(cmd: string): boolean {
+    if (menu || optionsOpen) return false;
+    switch (cmd) {
+      case "reload":
+        void rescan();
+        return true;
+      case "copy.right":
+        void copy("left");
+        return true;
+      case "copy.left":
+        void copy("right");
+        return true;
+      case "swap":
+        setPaths(tab.right, tab.left);
+        return true;
+      case "diff.next":
+      case "diff.prev":
+      case "diff.first":
+      case "diff.last":
+        goToDifference(cmd);
+        return true;
+    }
+    return false;
+  }
+
+  /** Selects the next/previous/first/last visible file that differs. */
+  function goToDifference(cmd: string) {
+    const differs = (pos: number) => {
+      const r = rowAt(pos);
+      return !!r && !r.dir && r.status !== "same" && r.status !== "unimportant";
+    };
+    const n = visible.length;
+    let pos = -1;
+    if (cmd === "diff.first") for (let i = 0; i < n && pos < 0; i++) pos = differs(i) ? i : -1;
+    else if (cmd === "diff.last") for (let i = n - 1; i >= 0 && pos < 0; i--) pos = differs(i) ? i : -1;
+    else if (cmd === "diff.next") for (let i = cursor + 1; i < n && pos < 0; i++) pos = differs(i) ? i : -1;
+    else for (let i = (cursor < 0 ? n : cursor) - 1; i >= 0 && pos < 0; i--) pos = differs(i) ? i : -1;
+    if (pos >= 0) {
+      select(pos);
+      listEl?.focus();
     }
   }
 
@@ -474,17 +514,18 @@
         action: () => openRow(r),
       },
       "separator",
-      { label: "Copy to Right", disabled: !on("left"), action: () => void copy("left") },
-      { label: "Copy to Left", disabled: !on("right"), action: () => void copy("right") },
+      { label: "Copy to Right", disabled: !on("left") || ro("right"), title: roWhy("right"), action: () => void copy("left") },
+      { label: "Copy to Left", disabled: !on("right") || ro("left"), title: roWhy("left"), action: () => void copy("right") },
       { label: `Copy ${Side} to Folder…`, disabled: !on(which), action: () => void copyTo(which) },
       "separator",
-      { label: `Delete on ${Side}…`, shortcut: isMac ? "⌘⌫" : "Del", disabled: !on(which), action: () => void remove(which) },
-      { label: `Rename on ${Side}…`, disabled: !single || !it, action: () => void rename(r, which) },
-      { label: `New Folder on ${Side}…`, action: () => void makeFolder(single, which) },
-      { label: `Set ${Side} Time to Now`, disabled: !on(which), action: () => void touch(which, "now") },
+      { label: `Delete on ${Side}…`, shortcut: isMac ? "⌘⌫" : "Del", disabled: !on(which) || ro(which), title: roWhy(which), action: () => void remove(which) },
+      { label: `Rename on ${Side}…`, disabled: !single || !it || ro(which), title: roWhy(which), action: () => void rename(r, which) },
+      { label: `New Folder on ${Side}…`, disabled: ro(which), title: roWhy(which), action: () => void makeFolder(single, which) },
+      { label: `Set ${Side} Time to Now`, disabled: !on(which) || ro(which), title: roWhy(which), action: () => void touch(which, "now") },
       {
         label: `Set ${Side} Time from ${which === "left" ? "Right" : "Left"}`,
-        disabled: !sel.some((x) => x.left && x.right),
+        disabled: !sel.some((x) => x.left && x.right) || ro(which),
+        title: roWhy(which),
         action: () => void touch(which, "other"),
       },
       "separator",
@@ -513,6 +554,14 @@
     menu = { x: e.clientX, y: e.clientY, items };
   }
 
+  /** Whether a side is read-only (an archive), and why, for menus. */
+  function ro(which: SideName): boolean {
+    return !!view?.readOnly[which === "left" ? 0 : 1];
+  }
+  function roWhy(which: SideName): string | undefined {
+    return ro(which) ? `The ${which} side is an archive, which is read-only` : undefined;
+  }
+
   function itemTitle(r: FolderRow, which: SideName): string {
     const it = which === "left" ? r.left : r.right;
     if (!it) return "";
@@ -524,7 +573,6 @@
   }
 </script>
 
-<svelte:window onkeydown={onWindowKey} />
 
 <div class="folder">
   <div class="paths">
@@ -537,6 +585,7 @@
           <input type="text" bind:value={rightPath} use:showEnd={rightPath} spellcheck="false" aria-label="Right folder"
             onkeydown={(e) => e.key === "Enter" && commit("right")} onblur={() => commit("right")} />
         {/if}
+        {#if view?.readOnly[which === "left" ? 0 : 1]}<span class="badge" title="An archive, compared as a folder; read-only">archive</span>{/if}
         <button onclick={() => browse(which)} title="Choose a folder">Folder…</button>
       </div>
     {/each}
@@ -544,7 +593,7 @@
 
   <div class="toolbar">
     <div class="group">
-      <button onclick={() => rescan()} title="Compare again (F5)">⟳ Rescan</button>
+      <button onclick={() => rescan()} title="Compare again ({app.keymap.label('reload')})">⟳ Rescan</button>
     </div>
     <div class="group seg" role="radiogroup" aria-label="Show">
       {#each FOLDER_FILTERS as f (f.mode)}
@@ -556,8 +605,8 @@
       <button onclick={() => (expanded = new Set())} title="Collapse all folders">Collapse</button>
     </div>
     <div class="group">
-      <button onclick={() => copy("left")} disabled={!selected.size} title="Copy the selection to the right">Copy →</button>
-      <button onclick={() => copy("right")} disabled={!selected.size} title="Copy the selection to the left">← Copy</button>
+      <button onclick={() => copy("left")} disabled={!selected.size || ro("right")} title={roWhy("right") ?? `Copy the selection to the right (${app.keymap.label("copy.right")})`}>Copy →</button>
+      <button onclick={() => copy("right")} disabled={!selected.size || ro("left")} title={roWhy("left") ?? `Copy the selection to the left (${app.keymap.label("copy.left")})`}>← Copy</button>
     </div>
     <div class="group">
       <label class="method">
@@ -694,6 +743,14 @@
   .side input {
     flex: 1;
     min-width: 0;
+  }
+  .badge {
+    align-self: center;
+    font-size: 11px;
+    padding: 1px 6px;
+    border-radius: 8px;
+    border: 1px solid var(--border);
+    color: var(--muted);
   }
   .toolbar {
     display: flex;

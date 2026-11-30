@@ -39,9 +39,66 @@ type textCompare struct {
 	// session is the named session this comparison is bound to ("" for the
 	// pair's auto-saved session); filter and minor are the view state kept
 	// there.
-	session string
-	filter  string
-	minor   bool
+	session   string
+	filter    string
+	minor     bool
+	bookmarks []BookmarkSpec
+}
+
+// BookmarkSpec is a bookmarked line: 1-based Line on Side.
+type BookmarkSpec struct {
+	Side string `json:"side"`
+	Line int    `json:"line"`
+}
+
+// SetBookmarks replaces a text comparison's bookmarks (by current line
+// numbers) and saves them in its session.
+func (a *App) SetBookmarks(id int, list []BookmarkSpec) error {
+	c, err := a.compare(id)
+	if err != nil {
+		return err
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.bookmarks = c.bookmarks[:0]
+	for _, b := range list {
+		i, err := sideIndex(b.Side)
+		if err == nil && b.Line >= 1 && b.Line <= len(c.docs[i].Lines()) {
+			c.bookmarks = append(c.bookmarks, b)
+		}
+	}
+	_, err = a.remember(c)
+	return err
+}
+
+// bookmarkRefs stores bookmarks by content.
+func (c *textCompare) bookmarkRefs() []session.Bookmark {
+	var out []session.Bookmark
+	for _, b := range c.bookmarks {
+		i, _ := sideIndex(b.Side)
+		out = append(out, session.Bookmark{Side: b.Side, Line: session.Ref(c.docs[i].Lines(), b.Line-1)})
+	}
+	return out
+}
+
+// resolveBookmarks finds stored bookmarks in the current lines (swapped:
+// stored for the pair the other way round). Lost ones are dropped.
+func resolveBookmarks(list []session.Bookmark, left, right []string, swapped bool) []BookmarkSpec {
+	out := []BookmarkSpec{}
+	for _, b := range list {
+		side := b.Side
+		if swapped {
+			side = map[string]string{"left": "right", "right": "left"}[side]
+		}
+		lines := left
+		if side == "right" {
+			lines = right
+		}
+		if n, ok := session.Resolve(lines, b.Line); ok {
+			out = append(out, BookmarkSpec{Side: side, Line: n + 1})
+		}
+	}
+	return out
 }
 
 // readOriginals keeps the original bytes of converted sides.
@@ -127,6 +184,7 @@ func (a *App) CompareText(left, right, sessionID string) (*TextView, error) {
 		c.cons = cons
 		c.rules = storedRules(stored, swapped, st)
 		c.filter, c.minor = x.Text.Filter, x.Text.Minor
+		c.bookmarks = resolveBookmarks(x.Text.Bookmarks, ld.Lines(), rd.Lines(), swapped)
 		notice = join(notice, droppedNotice(dropped, "from last time couldn't be found in the files"))
 	}
 	v, err := textView(ld, rd, st, c.cons, c.rules)
@@ -136,6 +194,7 @@ func (a *App) CompareText(left, right, sessionID string) (*TextView, error) {
 	v.Notice = notice
 	v.Left, v.Right = c.info(0), c.info(1)
 	v.Filter, v.Minor = c.filter, c.minor
+	v.Bookmarks = append([]BookmarkSpec{}, c.bookmarks...)
 	if c.session != "" {
 		v.Session = namedInfo(x)
 	}
@@ -259,7 +318,7 @@ func (a *App) remember(c *textCompare) (session.Session, error) {
 	sc := c.cons.refs(l.Lines(), r.Lines())
 	sc.Replacements, sc.FileType = c.rules.Replacements, c.rules.FileType
 	fill := func(x *session.Session) {
-		x.Text = &session.TextState{Constraints: sc, Filter: c.filter, Minor: c.minor}
+		x.Text = &session.TextState{Constraints: sc, Filter: c.filter, Minor: c.minor, Bookmarks: c.bookmarkRefs()}
 	}
 	x, err := a.sessions.Update(c.session, session.Text, l.Path(), r.Path(), fill)
 	if errors.Is(err, session.ErrNotFound) && c.session != "" {
@@ -403,20 +462,24 @@ func (a *App) ReloadText(id int, side, encoding string) (*TextView, error) {
 		}
 		files[i] = f
 	}
-	// Constraints follow their lines' content into the reloaded text.
+	// Constraints and bookmarks follow their lines' content into the
+	// reloaded text.
 	refs := c.cons.refs(c.docs[0].Lines(), c.docs[1].Lines())
+	marks := c.bookmarkRefs()
 	for i, f := range files {
 		c.docs[i].Replace(f)
 		c.seen[i] = nil
 	}
 	cons, dropped := resolveConstraints(refs, c.docs[0].Lines(), c.docs[1].Lines(), false)
 	c.cons = cons
+	c.bookmarks = resolveBookmarks(marks, c.docs[0].Lines(), c.docs[1].Lines(), false)
 	a.remember(c)
 	v, err := textView(c.docs[0], c.docs[1], st, cons, c.rules)
 	if err != nil {
 		return nil, err
 	}
 	v.ID = id
+	v.Bookmarks = append([]BookmarkSpec{}, c.bookmarks...)
 	c.readOriginals()
 	v.Left, v.Right = c.info(0), c.info(1)
 	v.Notice = droppedNotice(dropped, "couldn't be found in the reloaded file")

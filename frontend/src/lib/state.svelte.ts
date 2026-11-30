@@ -1,7 +1,13 @@
 // Shared app state (Svelte 5 runes).
 
 import { bindTab, closeTab, cycleTab, initialTabs, openTab, updateTab, type Tabs } from "./tabs";
+import { bindings, Keymap } from "./keymap";
 import type { Settings, TabSpec } from "./types";
+
+const MAC = typeof navigator !== "undefined" && navigator.platform.toLowerCase().includes("mac");
+
+/** Runs a command in a tab; returns true when it handled it. */
+export type CommandHandler = (command: string) => boolean;
 
 export type Toast = { id: number; kind: "error" | "info"; text: string };
 
@@ -33,6 +39,11 @@ class AppState {
   dirty = $state<Record<number, boolean>>({});
   question = $state<Question | null>(null);
   private guards = new Map<number, CloseGuard>();
+  private handlers = new Map<number, CommandHandler>();
+  /** The keyboard shortcuts in effect (from the settings). */
+  keymap = $derived(
+    new Keymap(bindings(this.settings?.keymap.preset ?? "default", this.settings?.keymap.custom ?? {}), MAC),
+  );
   settingsOpen = $state(false);
   toasts = $state<Toast[]>([]);
   homeLeft = $state("");
@@ -46,6 +57,7 @@ class AppState {
   close(id: number) {
     this.tabs = closeTab(this.tabs, id);
     this.guards.delete(id);
+    this.handlers.delete(id);
     if (id in this.dirty) {
       const { [id]: _, ...rest } = this.dirty;
       this.dirty = rest;
@@ -60,6 +72,15 @@ class AppState {
   setGuard(id: number, guard: CloseGuard | null) {
     if (guard) this.guards.set(id, guard);
     else this.guards.delete(id);
+  }
+  /** Registers the function that runs commands for a tab (null removes it). */
+  setCommands(id: number, h: CommandHandler | null) {
+    if (h) this.handlers.set(id, h);
+    else this.handlers.delete(id);
+  }
+  /** Runs a command in the active tab; true when it was handled. */
+  runCommand(command: string): boolean {
+    return this.handlers.get(this.tabs.active)?.(command) ?? false;
   }
   setDirty(id: number, dirty: boolean) {
     if (!!this.dirty[id] !== dirty) this.dirty = { ...this.dirty, [id]: dirty };

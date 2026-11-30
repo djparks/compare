@@ -27,7 +27,10 @@ import {
   keymap,
   lineNumbers,
 } from "@codemirror/view";
+import { findNext, findPrevious, gotoLine, openSearchPanel, search } from "@codemirror/search";
 import type { Side } from "./edits";
+import type { LangKey } from "./languages";
+import { syntaxExtension } from "./syntax";
 
 // Alt+↑/↓ navigate between differences here, so drop CodeMirror's "move
 // line" bindings for them.
@@ -38,6 +41,8 @@ export interface PaneConfig {
   wrap: boolean;
   whitespace: boolean;
   tabWidth: number;
+  /** Syntax highlighting mode (null: plain text). */
+  language: LangKey | null;
 }
 
 export interface PaneEvents {
@@ -90,6 +95,34 @@ const markerField = StateField.define<RangeSet<GutterMarker>>({
     return value;
   },
 });
+/** Bookmarks: gutter markers that move with their lines as text is edited. */
+class BookmarkMarker extends GutterMarker {
+  elementClass = "has-bookmark";
+  eq(): boolean {
+    return true;
+  }
+  toDOM(): Node {
+    const el = document.createElement("span");
+    el.className = "bm";
+    el.title = "Bookmark";
+    return el;
+  }
+}
+const bookmark = new BookmarkMarker();
+const setBookmarks = StateEffect.define<RangeSet<GutterMarker>>();
+const bookmarkField = StateField.define<RangeSet<GutterMarker>>({
+  create: () => RangeSet.empty,
+  update(value, tr) {
+    value = value.map(tr.changes);
+    for (const e of tr.effects) if (e.is(setBookmarks)) value = e.value;
+    return value;
+  },
+});
+const bookmarkGutter = gutter({
+  class: "cm-bookmark-gutter",
+  markers: (v) => v.state.field(bookmarkField),
+});
+
 const constraintGutter = gutter({
   class: "cm-constraint-gutter",
   markers: (v) => v.state.field(markerField),
@@ -112,6 +145,7 @@ export class Pane {
     wrap: new Compartment(),
     whitespace: new Compartment(),
     tab: new Compartment(),
+    lang: new Compartment(),
   };
   private indent = "    ";
 
@@ -132,6 +166,7 @@ export class Pane {
       wrap: c.wrap ? EditorView.lineWrapping : [],
       whitespace: c.whitespace ? highlightWhitespace() : [],
       tab: [EditorState.tabSize.of(c.tabWidth), indentUnit.of(this.indent)],
+      lang: syntaxExtension(c.language),
     };
   }
 
@@ -141,6 +176,8 @@ export class Pane {
     const side = this.side;
     const ext: Extension[] = [
       markerField,
+      bookmarkField,
+      bookmarkGutter,
       constraintGutter,
       lineNumbers(),
       history(),
@@ -151,6 +188,8 @@ export class Pane {
       this.comp.wrap.of(c.wrap),
       this.comp.whitespace.of(c.whitespace),
       this.comp.tab.of(c.tab),
+      this.comp.lang.of(c.lang),
+      search({ top: true }),
       this.rowsLayer.field,
       this.layoutLayer.field,
       EditorView.scrollHandler.of((view, range) => this.scrollToHidden(view, range.head)),
@@ -219,6 +258,7 @@ export class Pane {
         this.comp.wrap.reconfigure(c.wrap),
         this.comp.whitespace.reconfigure(c.whitespace),
         this.comp.tab.reconfigure(c.tab),
+        this.comp.lang.reconfigure(c.lang),
       ],
     });
   }
@@ -231,6 +271,54 @@ export class Pane {
       .sort((a, b) => a[0] - b[0])
       .map(([n, cls]) => new ConstraintMarker(cls).range(doc.line(n).from));
     this.view.dispatch({ effects: setMarkers.of(RangeSet.of(ranges)) });
+  }
+
+  // --- find, go to line ------------------------------------------------
+
+  /** Opens the find panel (focused on the replace field with replace). */
+  openSearch(replace = false) {
+    openSearchPanel(this.view);
+    if (replace) {
+      requestAnimationFrame(() => this.view.dom.querySelector<HTMLInputElement>(".cm-search input[name=replace]")?.focus());
+    }
+  }
+  findNext() {
+    findNext(this.view);
+  }
+  findPrevious() {
+    findPrevious(this.view);
+  }
+  gotoLine() {
+    gotoLine(this.view);
+  }
+
+  // --- bookmarks ----------------------------------------------------------
+
+  /** Bookmarked lines, 1-based, in order. */
+  bookmarks(): number[] {
+    const out: number[] = [];
+    const doc = this.view.state.doc;
+    const it = this.view.state.field(bookmarkField).iter();
+    for (; it.value; it.next()) {
+      const n = doc.lineAt(it.from).number;
+      if (out[out.length - 1] !== n) out.push(n);
+    }
+    return out;
+  }
+
+  setBookmarks(lines: number[]) {
+    const doc = this.view.state.doc;
+    const ranges = [...new Set(lines)]
+      .filter((n) => n >= 1 && n <= doc.lines)
+      .sort((a, b) => a - b)
+      .map((n) => bookmark.range(doc.line(n).from));
+    this.view.dispatch({ effects: setBookmarks.of(RangeSet.of(ranges)) });
+  }
+
+  /** Adds or removes a bookmark on a 1-based line. */
+  toggleBookmark(line: number) {
+    const marks = this.bookmarks();
+    this.setBookmarks(marks.includes(line) ? marks.filter((n) => n !== line) : [...marks, line]);
   }
 
   setRowDecorations(set: DecorationSet) {

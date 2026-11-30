@@ -31,6 +31,11 @@ type folderCompare struct {
 	session string
 	filter  string
 	sync    *SyncChoices
+	// roots are the folders actually compared: the paths themselves, or
+	// for an archive, the temporary folder it was extracted to (empty until
+	// the first scan). archive marks archive sides, which are read-only.
+	roots   [2]string
+	archive [2]bool
 	// mu is held while the comparison scans or runs operations.
 	mu   sync.Mutex
 	opts fsx.Options
@@ -61,11 +66,15 @@ type FolderRow struct {
 
 // FolderView is the payload for a folder comparison tab.
 type FolderView struct {
-	ID              int         `json:"id"`
-	Left            string      `json:"left"`
-	Right           string      `json:"right"`
-	Rows            []FolderRow `json:"rows"`
-	Status          fsx.Status  `json:"status"`
+	ID     int         `json:"id"`
+	Left   string      `json:"left"`
+	Right  string      `json:"right"`
+	Rows   []FolderRow `json:"rows"`
+	Status fsx.Status  `json:"status"`
+	// Roots are the folders compared (an archive's extraction folder),
+	// for opening files; ReadOnly marks archive sides.
+	Roots           [2]string   `json:"roots"`
+	ReadOnly        [2]bool     `json:"readOnly"`
 	Totals          fsx.Counts  `json:"totals"`
 	CaseInsensitive bool        `json:"caseInsensitive"`
 	Options         fsx.Options `json:"options"`
@@ -114,6 +123,15 @@ func (a *App) OpenFolder(left, right string, kind settings.Kind, sessionID strin
 	}
 	st, _ := a.store.Settings()
 	fc := &folderCompare{left: left, right: right, kind: kind, opts: st.Folder, session: sessionID}
+	for i, p := range [2]string{left, right} {
+		if fsx.IsArchive(p) {
+			if fi, err := os.Stat(p); err == nil && !fi.IsDir() {
+				fc.archive[i] = true
+				continue
+			}
+		}
+		fc.roots[i] = p
+	}
 	x, swapped, found, notice := a.findSession(string(kind), left, right, sessionID)
 	if notice != "" || !found || x.Name == "" {
 		fc.session = ""
@@ -172,7 +190,55 @@ func (a *App) CloseFolder(id int) {
 	a.mu.Unlock()
 	if fc != nil {
 		fc.stop()
+		fc.mu.Lock()
+		fc.removeExtracted()
+		fc.mu.Unlock()
 	}
+}
+
+// removeExtracted deletes archive sides' temporary folders. fc.mu must be
+// held.
+func (fc *folderCompare) removeExtracted() {
+	for i := range fc.roots {
+		if fc.archive[i] && fc.roots[i] != "" {
+			_ = os.RemoveAll(fc.roots[i])
+			fc.roots[i] = ""
+		}
+	}
+}
+
+// extract unpacks archive sides that aren't yet. fc.mu must be held.
+func (fc *folderCompare) extract(ctx context.Context, progress func(fsx.Progress)) error {
+	for i, p := range [2]string{fc.left, fc.right} {
+		if !fc.archive[i] || fc.roots[i] != "" {
+			continue
+		}
+		if progress != nil {
+			progress(fsx.Progress{Phase: "extract", Path: filepath.Base(p)})
+		}
+		dir, err := os.MkdirTemp("", "gocompare-archive-")
+		if err != nil {
+			return err
+		}
+		if err := fsx.ExtractArchive(ctx, p, dir); err != nil {
+			_ = os.RemoveAll(dir)
+			return fmt.Errorf("%s: %w", filepath.Base(p), err)
+		}
+		fc.roots[i] = dir
+	}
+	return nil
+}
+
+// writable refuses changes to an archive side.
+func (fc *folderCompare) writable(s fsx.Side) error {
+	i := 0
+	if s == fsx.Right {
+		i = 1
+	}
+	if fc.archive[i] {
+		return fmt.Errorf("the %s side is an archive (%s), which can't be changed", s, filepath.Base([2]string{fc.left, fc.right}[i]))
+	}
+	return nil
 }
 
 // CancelFolder stops the scan or operation in progress, if any.
@@ -246,7 +312,13 @@ func (a *App) ScanFolder(id int, opts *fsx.Options) (*FolderView, error) {
 	ctx, done := fc.begin()
 	defer done()
 	start := time.Now()
-	res, err := fsx.Compare(ctx, fc.left, fc.right, o, a.progress(id))
+	if err := fc.extract(ctx, a.progress(id)); err != nil {
+		if errors.Is(err, context.Canceled) {
+			return nil, errors.New("cancelled")
+		}
+		return nil, err
+	}
+	res, err := fsx.Compare(ctx, fc.roots[0], fc.roots[1], o, a.progress(id))
 	if errors.Is(err, context.Canceled) {
 		return nil, errors.New("cancelled")
 	}
@@ -282,7 +354,7 @@ func plural(n int, one, many string) string {
 // view flattens the result into rows. fc.mu must be held.
 func (fc *folderCompare) view(id int) *FolderView {
 	r := fc.res
-	v := &FolderView{ID: id, Left: fc.left, Right: fc.right, Status: r.Root.Status, Totals: r.Root.Counts,
+	v := &FolderView{ID: id, Left: fc.left, Right: fc.right, Roots: fc.roots, ReadOnly: fc.archive, Status: r.Root.Status, Totals: r.Root.Counts,
 		CaseInsensitive: r.CaseInsensitive, Options: fc.opts, Rows: []FolderRow{}}
 	var add func(e *fsx.Entry, depth int)
 	add = func(e *fsx.Entry, depth int) {
@@ -364,10 +436,28 @@ func (a *App) FolderPlan(id int, req PlanRequest) (*fsx.SyncPlan, error) {
 		if err != nil {
 			return nil, err
 		}
+		writes := map[fsx.SyncMode][]fsx.Side{
+			fsx.UpdateRight: {fsx.Right}, fsx.MirrorRight: {fsx.Right},
+			fsx.UpdateLeft: {fsx.Left}, fsx.MirrorLeft: {fsx.Left}, fsx.UpdateBoth: {fsx.Left, fsx.Right},
+		}[mode]
+		for _, s := range writes {
+			if err := fc.writable(s); err != nil {
+				return nil, err
+			}
+		}
 		p := r.PlanSync(mode, req.Sync)
 		plan = &p
 	case "copy", "copy-to", "delete":
 		side, err := parseSide(req.Side)
+		if err != nil {
+			return nil, err
+		}
+		switch req.Op {
+		case "copy":
+			err = fc.writable(side.Other())
+		case "delete":
+			err = fc.writable(side)
+		}
 		if err != nil {
 			return nil, err
 		}
@@ -421,6 +511,11 @@ func (a *App) FolderApply(id int, actions []fsx.Action, o fsx.ApplyOptions, titl
 	for _, act := range actions {
 		if err := checkAction(r, act); err != nil {
 			return nil, err
+		}
+		if act.Side != "" {
+			if err := fc.writable(act.Side); err != nil {
+				return nil, err
+			}
 		}
 	}
 	ctx, done := fc.begin()
@@ -533,6 +628,9 @@ func (a *App) FolderRename(id int, side, key, name string) (*FolderView, error) 
 	if err != nil {
 		return nil, err
 	}
+	if err := fc.writable(s); err != nil {
+		return nil, err
+	}
 	e, it, err := entryOn(r, key, s)
 	if err != nil {
 		return nil, err
@@ -592,6 +690,9 @@ func (a *App) FolderMakeDir(id int, side, parentKey, name string) (*FolderView, 
 	if err != nil {
 		return nil, err
 	}
+	if err := fc.writable(s); err != nil {
+		return nil, err
+	}
 	_, it, err := entryOn(r, parentKey, s)
 	if err != nil {
 		return nil, err
@@ -622,6 +723,9 @@ func (a *App) FolderTouch(id int, side string, keys []string, mode string) (*Fol
 	defer fc.mu.Unlock()
 	r, err := fc.result()
 	if err != nil {
+		return nil, err
+	}
+	if err := fc.writable(s); err != nil {
 		return nil, err
 	}
 	now := time.Now()

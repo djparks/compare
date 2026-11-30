@@ -10,6 +10,7 @@ import { countedHunks, hiddenRows, hunkAt, type ViewFilter } from "./filter";
 import { docTop, PaneGeometry } from "./geometry";
 import { Pane, type PaneConfig, type PaneEvents } from "./pane";
 import { samePosition, setScroll, syncScroll, type ScrollMap } from "./scrollsync";
+import type { LangKey } from "./languages";
 import type { ConstraintSet, DiffData, Hunk, Row, RowSpans } from "./types";
 
 export interface ViewConfig {
@@ -18,6 +19,8 @@ export interface ViewConfig {
   whitespace: boolean;
   tabWidth: number;
   readOnly: [boolean, boolean];
+  /** Each side's syntax highlighting mode (null: plain text). */
+  languages: [LangKey | null, LangKey | null];
 }
 
 export interface TextPanesEvents {
@@ -138,7 +141,13 @@ export class TextPanes {
   }
 
   private paneConfig(side: Side): PaneConfig {
-    return { readOnly: this.cfg.readOnly[side - 1]!, wrap: this.cfg.wrap, whitespace: this.cfg.whitespace, tabWidth: this.cfg.tabWidth };
+    return {
+      readOnly: this.cfg.readOnly[side - 1]!,
+      wrap: this.cfg.wrap,
+      whitespace: this.cfg.whitespace,
+      tabWidth: this.cfg.tabWidth,
+      language: this.cfg.languages[side - 1] ?? null,
+    };
   }
 
   /** Loads both documents and their diff (with its constraints). */

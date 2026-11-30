@@ -36,8 +36,16 @@ type Settings struct {
 	// FontFamily is a CSS font-family list for the text panes; empty means
 	// the platform's monospace font.
 	FontFamily string `json:"fontFamily"`
-	FontSize   int    `json:"fontSize"`
-	TabWidth   int    `json:"tabWidth"`
+	// UIFontFamily and UIFontSize set the interface font ("" and 0: the
+	// system font at 13 px).
+	UIFontFamily string `json:"uiFontFamily"`
+	UIFontSize   int    `json:"uiFontSize"`
+	// Syntax turns on syntax highlighting in the text panes.
+	Syntax bool `json:"syntax"`
+	// Keymap is the keyboard shortcut preset and the user's changes.
+	Keymap   Keymap `json:"keymap"`
+	FontSize int    `json:"fontSize"`
+	TabWidth int    `json:"tabWidth"`
 
 	// Compare holds the default compare options for new comparisons.
 	Compare rules.Options `json:"compare"`
@@ -75,6 +83,13 @@ type Settings struct {
 	Sync SyncDefaults `json:"sync"`
 }
 
+// Keymap is a shortcut preset ("default" or "bc") plus overrides: command
+// id → shortcuts (an empty list unbinds the command).
+type Keymap struct {
+	Preset string              `json:"preset"`
+	Custom map[string][]string `json:"custom"`
+}
+
 // SyncDefaults are the default folder sync choices.
 type SyncDefaults struct {
 	Mode string `json:"mode"`
@@ -95,6 +110,9 @@ func Defaults() Settings {
 
 		LineDetails:  true,
 		ContextLines: 3,
+
+		Syntax: true,
+		Keymap: Keymap{Preset: "default", Custom: map[string][]string{}},
 
 		FileTypes:      rules.BuiltinTypes(),
 		IgnorePatterns: []string{},
@@ -133,6 +151,15 @@ func (s *Settings) normalize() {
 	}
 	if s.ContextLines < 0 || s.ContextLines > 99 {
 		s.ContextLines = d.ContextLines
+	}
+	if s.UIFontSize != 0 && (s.UIFontSize < 9 || s.UIFontSize > 24) {
+		s.UIFontSize = 0
+	}
+	if !slices.Contains([]string{"default", "bc"}, s.Keymap.Preset) {
+		s.Keymap.Preset = d.Keymap.Preset
+	}
+	if s.Keymap.Custom == nil {
+		s.Keymap.Custom = map[string][]string{}
 	}
 	if s.FileTypes == nil {
 		s.FileTypes = d.FileTypes
@@ -180,6 +207,8 @@ const (
 	Folder Kind = "folder"
 	// Sync is a folder sync (a folder comparison with sync actions).
 	Sync Kind = "sync"
+	// Table is a table (CSV/TSV) comparison.
+	Table Kind = "table"
 )
 
 // Recent is one entry in the recent-comparisons list.

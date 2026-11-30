@@ -52,7 +52,7 @@ func runFolders(args []string, stdout, stderr io.Writer) int {
 	all := fs.Bool("all", false, "also list files that are the same")
 	syncMode := fs.String("sync", "", "print what a sync in this `mode` would do (update-right, update-left, update-both, mirror-right, mirror-left), without changing anything")
 	fs.Usage = func() {
-		fmt.Fprintln(stderr, "Usage: gocompare folders [flags] <left> <right>")
+		fmt.Fprintln(stderr, "Usage: gocompare folders [flags] <left> <right>\n\nEither side may be an archive (zip, jar, tar, tar.gz, tar.bz2), compared as a folder.")
 		fs.PrintDefaults()
 	}
 	if err := fs.Parse(args); err != nil {
@@ -64,7 +64,24 @@ func runFolders(args []string, stdout, stderr io.Writer) int {
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
 	defer stop()
-	res, err := fsx.Compare(ctx, fs.Arg(0), fs.Arg(1), o, nil)
+	// Archives (zip, tar, tar.gz, tar.bz2) are compared as folders.
+	roots := [2]string{fs.Arg(0), fs.Arg(1)}
+	for i, p := range roots {
+		if fi, err := os.Stat(p); err == nil && !fi.IsDir() && fsx.IsArchive(p) {
+			dir, err := os.MkdirTemp("", "gocompare-archive-")
+			if err != nil {
+				fmt.Fprintf(stderr, "gocompare: %v\n", err)
+				return exitError
+			}
+			defer os.RemoveAll(dir)
+			if err := fsx.ExtractArchive(ctx, p, dir); err != nil {
+				fmt.Fprintf(stderr, "gocompare: %s: %v\n", p, err)
+				return exitError
+			}
+			roots[i] = dir
+		}
+	}
+	res, err := fsx.Compare(ctx, roots[0], roots[1], o, nil)
 	if err != nil {
 		fmt.Fprintf(stderr, "gocompare: %v\n", err)
 		return exitError
