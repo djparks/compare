@@ -19,8 +19,8 @@ comparisons with folder sync and sessions, plus the `gocompare diff`,
 
 Push a tag like `v1.0.0`: GoReleaser publishes the command-line tool for
 Linux, macOS and Windows, and the release workflow adds the desktop app
-(macOS `.app`, signed and notarized when the signing secrets are set; a
-Windows installer; Linux). `make dist-cli` builds the command-line binaries
+(macOS `.app`, signed and notarized when the signing secrets are set (see
+[macOS signing](docs/macOS-Signing.md)); a Windows installer; Linux). `make dist-cli` builds the command-line binaries
 locally; `make release-check` dry-runs GoReleaser.
 
 ## Requirements

@@ -6,7 +6,8 @@
 #    macOS (universal .app, zipped; signed and notarized when the secrets
 #    below are set), Windows (NSIS installer), Linux (tar.gz).
 #
-# macOS signing secrets (all optional; without them the app is unsigned):
+# macOS signing secrets (all optional; without them the app is unsigned).
+# How to get each one: docs/macOS-Signing.md
 #   MACOS_CERT_P12      base64 of a "Developer ID Application" .p12
 #   MACOS_CERT_PASSWORD its password
 #   MACOS_SIGN_IDENTITY e.g. "Developer ID Application: Name (TEAMID)"
