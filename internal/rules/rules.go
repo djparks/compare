@@ -20,25 +20,25 @@ import (
 // diff(1) with no flags.
 type Options struct {
 	// IgnoreCase compares letters case-insensitively (Unicode case folding).
-	IgnoreCase bool
+	IgnoreCase bool `json:"ignoreCase"`
 
 	// IgnoreLeadingSpace ignores whitespace at the start of a line.
-	IgnoreLeadingSpace bool
+	IgnoreLeadingSpace bool `json:"ignoreLeadingSpace"`
 	// IgnoreTrailingSpace ignores whitespace at the end of a line (diff -Z).
-	IgnoreTrailingSpace bool
+	IgnoreTrailingSpace bool `json:"ignoreTrailingSpace"`
 	// IgnoreSpaceChange treats any run of whitespace as a single space and
 	// ignores trailing whitespace (diff -b).
-	IgnoreSpaceChange bool
+	IgnoreSpaceChange bool `json:"ignoreSpaceChange"`
 	// IgnoreAllSpace ignores all whitespace (diff -w).
-	IgnoreAllSpace bool
+	IgnoreAllSpace bool `json:"ignoreAllSpace"`
 
 	// IgnoreBlankLines lets lines that are empty or only whitespace be
 	// added or removed without counting as a difference (diff -B).
-	IgnoreBlankLines bool
+	IgnoreBlankLines bool `json:"ignoreBlankLines"`
 
 	// IgnoreLineEndings treats LF, CRLF and CR as equal, and a missing
 	// newline at the end of the file as equal to a present one.
-	IgnoreLineEndings bool
+	IgnoreLineEndings bool `json:"ignoreLineEndings"`
 }
 
 // Input builds the diff input for a loaded text file.

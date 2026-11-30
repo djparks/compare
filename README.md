@@ -6,15 +6,15 @@ copy and edit between sides, and supports **Align With** and **Isolate** to
 fix up how lines are matched. Folder compare, folder sync and saved sessions
 are planned.
 
-The project is at **Phase 0**: a command-line diff (`gocompare diff`) plus a
-throwaway Wails + CodeMirror spike that tests the GUI approach. See
-[Plan.md](Plan.md) for the full roadmap.
+The project is at **Phase 2**: a desktop app (Wails + Svelte + CodeMirror)
+with tabs, a home screen, drag and drop and a side-by-side text view, plus
+the `gocompare diff` command line. See [Plan.md](Plan.md) for the roadmap.
 
 ## Requirements
 
 - **Go 1.24** (the project is pinned to `go 1.24.13`; don't upgrade it yet)
-- **Node.js and npm** (only for the GUI spike)
-- **Wails CLI v2.12.0** (only for the GUI spike). This is the newest Wails
+- **Node.js 22+ and npm** (for the desktop app's frontend)
+- **Wails CLI v2.12.0** (for the desktop app). This is the newest Wails
   release that supports Go 1.24.
 
 ## Build and run the command-line tool
@@ -65,44 +65,43 @@ Try it on the test fixtures:
 bin/gocompare diff cmd/gocompare/testdata/left.txt cmd/gocompare/testdata/right.txt
 ```
 
-## Run the GUI spike (Wails + CodeMirror)
+## Run the desktop app
 
-The spike lives in `spike/wailsview`. It's a separate Go module, so Wails
-isn't a dependency of the main project.
+One-time setup: install the Wails CLI. `GOTOOLCHAIN=local` makes Go fail
+instead of silently downloading a newer toolchain.
 
-1. Install the Wails CLI. `GOTOOLCHAIN=local` makes Go fail instead of
-   silently downloading a newer toolchain:
+```sh
+GOTOOLCHAIN=local go install github.com/wailsapp/wails/v2/cmd/wails@v2.12.0
+wails doctor
+```
 
-   ```sh
-   GOTOOLCHAIN=local go install github.com/wailsapp/wails/v2/cmd/wails@v2.12.0
-   wails doctor
-   ```
+Then, from the repo root:
 
-2. Run `GOTOOLCHAIN=local go mod tidy` in `spike/wailsview` to fetch the Go
-   dependencies:
+```sh
+make gui-dev     # run with hot reload (also served at http://localhost:34115)
+make gui         # build cmd/gocompare/build/bin/gocompare.app
+```
 
-   ```sh
-   cd spike/wailsview
-   GOTOOLCHAIN=local go mod tidy
-   ```
+Open the built app on two files or folders, or with no arguments for the
+home screen:
 
-3. Start it in dev mode (hot reload), or build an app:
+```sh
+cmd/gocompare/build/bin/gocompare.app/Contents/MacOS/gocompare left.txt right.txt
+```
 
-   ```sh
-   wails dev                 # or from the repo root: make spike
-   wails build               # or from the repo root: make spike-build
-   ```
+In the app:
 
-   On macOS, open the built app with two files to compare:
+| Action | How |
+|---|---|
+| Compare | Home: type or browse two paths (or drop them), then **Compare**. Drop two items anywhere to compare them. |
+| Replace one side | Drop a file onto that pane, or edit its path and press Enter |
+| Next / previous difference | F8 / F7, or Alt+↓ / Alt+↑ |
+| Reload both files | F5 or ⌘R |
+| Close tab / next tab | ⌘W / Ctrl+Tab |
+| Settings (theme, font, ignore options, algorithm) | ⚙ or ⌘, |
 
-   ```sh
-   ./build/bin/gocompare-spike.app/Contents/MacOS/gocompare-spike \
-       ../../cmd/gocompare/testdata/left.txt ../../cmd/gocompare/testdata/right.txt
-   ```
-
-With no file arguments, the spike shows a generated sample. See
-[spike/wailsview/README.md](spike/wailsview/README.md) for the manual
-verification checklist and frontend-only tests (`npm test`).
+Settings and the recent list are saved in `~/Library/Application Support/gocompare`
+on macOS (`os.UserConfigDir()` elsewhere).
 
 ## Development
 
@@ -115,6 +114,8 @@ verification checklist and frontend-only tests (`npm test`).
 | `make fuzz` | Fuzz the diff engine for 30 s |
 | `make bench` | Diff engine benchmarks |
 | `make bench-large` | Whole pipeline on a 1M-line, 12 MB file |
+| `make frontend` | Install and build the frontend into `frontend/dist` |
+| `make frontend-check` | Frontend type check (`svelte-check`) and unit tests (Vitest) |
 | `make golden` | Rewrite golden test files after an intended output change |
 
 ## Project layout
@@ -126,6 +127,8 @@ internal/diff      line diff (Myers, histogram), Align With / Isolate, aligned r
 internal/textio    file loading and saving: encodings, line endings, binary detection
 internal/rules     compare options -> comparison keys (ignore case, whitespace, ...)
 internal/report    unified diff output
-spike/wailsview    Phase 0 GUI spike (separate Go module)
+internal/settings  settings and recent comparisons (JSON in the user config dir)
+internal/ui        Go methods the desktop frontend calls; comparison view model
+frontend           Svelte + TypeScript frontend (embedded into the binary)
 Plan.md            roadmap and Beyond Compare feature comparison
 ```

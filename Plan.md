@@ -174,6 +174,44 @@ Tags used in this revision:
 5. Add command-line launch: `gocompare left right` opens the GUI and picks file or folder mode automatically. *(moved from Phase 6)*
 6. Add a settings store (theme, font, default options) separate from sessions.
 
+**Status: done (2026-11-29), pending the native-only checks below.**
+- **Stack:** Svelte 5 + TypeScript (the user's choice), Vite, CodeMirror 6, Wails v2.12.0 in the main module.
+  - Exact npm pins, each at least 2 weeks old.
+  - `go.sum` hashes cross-checked against the sumdb-verified spike `go.sum`.
+  - The spike (`spike/wailsview`) is removed; it's in git history at `03cc11c`.
+- **Layout:**
+  - `frontend/` holds the Svelte app plus `embed.go`. `dist/.gitkeep` lets Go build and test without Node.
+  - `cmd/gocompare` holds `gui.go`, `wails.json` and `link_darwin.go`.
+  - `internal/ui` holds the bound methods and the view model; `internal/settings` the settings and recent list.
+- **What each step became:**
+  1. **Tabs:** Home plus comparison tabs; close with ×, middle-click or ⌘W; switch with Ctrl+Tab. An already-open pair is focused, not duplicated.
+  2. **Home:** new comparison and Recent (file names plus a shortened folder; reopen, remove, clear all). Saved *sessions* are still Phase 8; Recent records kind and paths.
+  3. **Drag and drop** via Wails' native file drop. Two items anywhere compare them. One item on Home fills the next empty side; one on a pane replaces that side.
+  4. **Path inputs** with history suggestions, native File…/Folder… dialogs, and Swap.
+  5. **`gocompare`** with no arguments opens Home, `gocompare a b` opens the right tab type, and `gocompare diff …` stays headless. Finder's `-psn_` argument is ignored.
+  6. **Settings** (`settings.json` in `os.UserConfigDir()/gocompare`, atomic writes, invalid values normalized, schema version 1): theme, code font, size, tab width, compare options, algorithm (**histogram default**), intra-line unit, fallback encoding. Saving re-applies the look and reloads open tabs.
+- **The text tab already has part of Phase 3:** aligned panes, fillers, synced scrolling, intra-line highlights, muted unimportant rows, file info (encoding, line endings, lines, size, modified), Prev/Next (F7/F8, skipping ignored hunks), Swap, Reload (F5/⌘R, which also stops the web view from reloading). It's read-only.
+- **Tests:**
+  - Go: settings (including concurrency and corrupt files), ui view model (UTF-16 span conversion, Classify, Initial), and GUI routing.
+  - Frontend: Vitest for alignment, tabs and formatting; `svelte-check` with zero warnings.
+  - CI: new `frontend` and macOS `gui-build` jobs.
+- **Verified in the running app by Claude (Chrome against `wails dev`):**
+  - Compare, alignment, intra-line highlights with emoji, F7/F8, Swap.
+  - Settings: theme, font size, and ignore case giving an unimportant row, all applied live and persisted.
+  - Recent; reopening focuses the existing tab.
+  - Folder tab, binary files, error toasts, ⌘W, F5 without a page reload.
+  - 100k-line files with equal pane heights.
+  - Fixed during review: long paths hid the file name; raw `stat` errors.
+- **Still for the user (native window only):**
+  - drag and drop from Finder: ___
+  - File…/Folder… dialogs: ___
+  - Ctrl+Tab: ___
+  - `make gui` produces a working `.app`: ___
+- **Notes:**
+  - The sandbox can't run `wails build/dev` because Wails calls `sysctl`; the equivalent tagged `go build` works.
+  - `wails.json` sets `reloaddirs: ../../internal` so `wails dev` rebuilds on changes there.
+  - Timings in `wails dev` come from an unoptimized build: 1.5 s for 100k lines there, versus about 0.2 s optimized.
+
 ## Phase 3: File Compare View (Priority)
 
 1. Build a side-by-side layout with line numbers, a gutter, and color-coded rows. **Virtualize rows from the start**, so only visible rows are rendered. *(moved from Phase 8)*

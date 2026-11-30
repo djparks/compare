@@ -1,0 +1,219 @@
+// Package ui is the Go side of the desktop app. Wails binds every exported
+// method of App so the frontend can call it as window.go.ui.App.<Method>,
+// which returns a Promise.
+//
+// Everything except the native dialogs is plain Go and tested without a
+// window; see view.go for the comparison view model.
+package ui
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"time"
+
+	"github.com/wailsapp/wails/v2/pkg/runtime"
+
+	"compare/internal/settings"
+)
+
+// App is bound to the frontend.
+type App struct {
+	ctx     context.Context
+	store   *settings.Store
+	args    []string // paths given on the command line
+	version string
+	// warning is shown once at startup, e.g. for an unreadable settings file.
+	warning string
+}
+
+// New returns the app for the given settings store and command-line paths
+// (zero, one or two).
+func New(store *settings.Store, args []string, version string) *App {
+	return &App{store: store, args: args, version: version}
+}
+
+// OnStartup returns the Wails startup hook for a. It's a function rather
+// than a method so Wails doesn't expose it to the frontend.
+func OnStartup(a *App) func(context.Context) {
+	return func(ctx context.Context) { a.ctx = ctx }
+}
+
+// SetWarning records a message to show once at startup.
+func (a *App) SetWarning(msg string) { a.warning = msg }
+
+// TabSpec describes a tab to open.
+type TabSpec struct {
+	Kind  settings.Kind `json:"kind"`
+	Left  string        `json:"left"`
+	Right string        `json:"right"`
+}
+
+// InitialState is what the frontend shows at launch.
+type InitialState struct {
+	// Tabs to open from the command line (at most one for now).
+	Tabs []TabSpec `json:"tabs"`
+	// HomeLeft pre-fills the home screen's left path (one argument given).
+	HomeLeft string `json:"homeLeft"`
+	// Warning is a message to show, e.g. a bad command-line path.
+	Warning string `json:"warning"`
+	Version string `json:"version"`
+}
+
+// Initial returns the launch state from the command-line paths.
+func (a *App) Initial() InitialState {
+	st := InitialState{Warning: a.warning, Version: a.version}
+	switch len(a.args) {
+	case 0:
+	case 1:
+		st.HomeLeft = absPath(a.args[0])
+	case 2:
+		left, right := absPath(a.args[0]), absPath(a.args[1])
+		kind, err := a.Classify(left, right)
+		if err != nil {
+			st.Warning = join(st.Warning, err.Error())
+			break
+		}
+		st.Tabs = []TabSpec{{Kind: kind, Left: left, Right: right}}
+	default:
+		st.Warning = join(st.Warning, fmt.Sprintf("expected at most two paths, got %d", len(a.args)))
+	}
+	return st
+}
+
+func join(a, b string) string {
+	if a == "" {
+		return b
+	}
+	return a + "\n" + b
+}
+
+func absPath(p string) string {
+	if abs, err := filepath.Abs(p); err == nil {
+		return abs
+	}
+	return p
+}
+
+// Classify reports whether two paths make a text (file) or folder
+// comparison: both must exist and be the same kind.
+func (a *App) Classify(left, right string) (settings.Kind, error) {
+	if left == "" || right == "" {
+		return "", errors.New("choose both a left and a right path")
+	}
+	li, err := os.Stat(left)
+	if err != nil {
+		return "", describe("left", left, err)
+	}
+	ri, err := os.Stat(right)
+	if err != nil {
+		return "", describe("right", right, err)
+	}
+	switch {
+	case li.IsDir() && ri.IsDir():
+		return settings.Folder, nil
+	case !li.IsDir() && !ri.IsDir():
+		return settings.Text, nil
+	}
+	return "", errors.New("can't compare a file with a folder")
+}
+
+// describe turns a file error into a message for people: "left: /x/y.txt
+// doesn't exist" rather than "stat /x/y.txt: no such file or directory".
+func describe(side, path string, err error) error {
+	switch {
+	case errors.Is(err, fs.ErrNotExist):
+		return fmt.Errorf("%s: %s doesn't exist", side, path)
+	case errors.Is(err, fs.ErrPermission):
+		return fmt.Errorf("%s: no permission to read %s", side, path)
+	}
+	return fmt.Errorf("%s: %w", side, err)
+}
+
+// CompareText loads and compares two files with the saved settings, and
+// records the pair in the recent list.
+func (a *App) CompareText(left, right string) (*TextView, error) {
+	st, _ := a.store.Settings()
+	v, err := BuildTextView(left, right, st)
+	if err != nil {
+		return nil, err
+	}
+	a.addRecent(settings.Text, left, right)
+	return v, nil
+}
+
+// OpenFolder records a folder comparison in the recent list. The folder
+// view itself arrives in Phase 5.
+func (a *App) OpenFolder(left, right string) error {
+	if _, err := a.Classify(left, right); err != nil {
+		return err
+	}
+	a.addRecent(settings.Folder, left, right)
+	return nil
+}
+
+func (a *App) addRecent(kind settings.Kind, left, right string) {
+	// Failing to save history shouldn't fail the comparison.
+	_ = a.store.AddRecent(settings.Recent{Kind: kind, Left: left, Right: right, When: time.Now()})
+}
+
+// Settings returns the current settings.
+func (a *App) Settings() settings.Settings {
+	st, _ := a.store.Settings()
+	return st
+}
+
+// SaveSettings saves the settings and returns them as stored (invalid
+// values are replaced with defaults).
+func (a *App) SaveSettings(st settings.Settings) (settings.Settings, error) {
+	return a.store.SaveSettings(st)
+}
+
+// Recent returns the recent comparisons, newest first.
+func (a *App) Recent() []settings.Recent {
+	list, _ := a.store.Recent()
+	if list == nil {
+		list = []settings.Recent{}
+	}
+	return list
+}
+
+// RemoveRecent deletes one recent entry.
+func (a *App) RemoveRecent(kind settings.Kind, left, right string) error {
+	return a.store.RemoveRecent(kind, left, right)
+}
+
+// ClearRecent empties the recent list.
+func (a *App) ClearRecent() error {
+	return a.store.ClearRecent()
+}
+
+// BrowseFile shows the native open-file dialog. It returns "" if the user
+// cancels.
+func (a *App) BrowseFile(title, start string) (string, error) {
+	return runtime.OpenFileDialog(a.ctx, runtime.OpenDialogOptions{Title: title, DefaultDirectory: startDir(start)})
+}
+
+// BrowseFolder shows the native choose-folder dialog. It returns "" if the
+// user cancels.
+func (a *App) BrowseFolder(title, start string) (string, error) {
+	return runtime.OpenDirectoryDialog(a.ctx, runtime.OpenDialogOptions{Title: title, DefaultDirectory: startDir(start)})
+}
+
+// startDir picks the dialog's starting folder from a path the user already
+// typed: the folder itself, or the folder containing the file.
+func startDir(p string) string {
+	if p == "" {
+		return ""
+	}
+	if fi, err := os.Stat(p); err == nil && fi.IsDir() {
+		return p
+	}
+	if fi, err := os.Stat(filepath.Dir(p)); err == nil && fi.IsDir() {
+		return filepath.Dir(p)
+	}
+	return ""
+}

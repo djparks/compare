@@ -3,10 +3,14 @@ package main
 import (
 	"bytes"
 	"flag"
+	"io"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
+
+	"compare/frontend"
 )
 
 var update = flag.Bool("update", false, "rewrite golden files in testdata")
@@ -23,8 +27,7 @@ func TestDiffExitCodes(t *testing.T) {
 		{"missing file", []string{"diff", td + "/left.txt", td + "/nope.txt"}, exitError},
 		{"directory", []string{"diff", td, td + "/left.txt"}, exitError},
 		{"one arg", []string{"diff", td + "/left.txt"}, exitError},
-		{"no args", nil, exitError},
-		{"unknown command", []string{"frobnicate"}, exitError},
+		{"unknown flag", []string{"--frobnicate"}, exitError},
 		{"isolate on identical files", []string{"diff", "-isolate", "left:4", td + "/left.txt", td + "/left.txt"}, exitSame},
 		{"isolate range", []string{"diff", "-isolate", "right:2-4", td + "/left.txt", td + "/right.txt"}, exitDiffer},
 		{"align", []string{"diff", "-align", "4:4", td + "/left.txt", td + "/right.txt"}, exitDiffer},
@@ -123,4 +126,43 @@ func stripTimestamps(s string) string {
 		}
 	}
 	return strings.Join(lines, "\n")
+}
+
+// Without a subcommand, arguments are paths for the GUI.
+func TestGUIRouting(t *testing.T) {
+	var got []string
+	called := false
+	launchGUI = func(paths []string, _ io.Writer) int {
+		called, got = true, paths
+		return exitSame
+	}
+	defer func() { launchGUI = runGUI }()
+
+	for _, tt := range []struct {
+		args []string
+		want []string
+	}{
+		{nil, nil},
+		{[]string{"a.txt"}, []string{"a.txt"}},
+		{[]string{"a.txt", "b.txt"}, []string{"a.txt", "b.txt"}},
+		{[]string{"-psn_0_12345", "a.txt"}, []string{"a.txt"}},
+	} {
+		called, got = false, nil
+		var out bytes.Buffer
+		if code := run(tt.args, &out, &out); code != exitSame || !called || !reflect.DeepEqual(got, tt.want) {
+			t.Errorf("run(%q): code %d, GUI called %v with %q", tt.args, code, called, got)
+		}
+	}
+}
+
+// A binary built without the frontend says how to fix it instead of
+// opening an empty window.
+func TestGUIWithoutFrontend(t *testing.T) {
+	if frontend.Built() {
+		t.Skip("frontend/dist is built")
+	}
+	var out bytes.Buffer
+	if code := runGUI(nil, &out); code != exitError || !strings.Contains(out.String(), "make gui") {
+		t.Errorf("code %d, output %q", code, out.String())
+	}
 }

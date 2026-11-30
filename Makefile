@@ -2,12 +2,31 @@ BINARY  := bin/gocompare
 VERSION ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
 LDFLAGS := -X main.version=$(VERSION)
 
-.PHONY: all build test race fuzz bench bench-large vet fmt lint check golden spike spike-build clean
+WAILS ?= $(shell command -v wails 2>/dev/null || echo $(HOME)/go/bin/wails)
+
+.PHONY: all build test race fuzz bench bench-large vet fmt lint check golden \
+	frontend frontend-check gui gui-dev clean
 
 all: check build
 
+# CLI-only binary (no GUI frontend embedded; "gocompare diff" works).
 build:
 	go build -ldflags "$(LDFLAGS)" -o $(BINARY) ./cmd/gocompare
+
+# Frontend: install, type-check, unit-test, build into frontend/dist.
+frontend:
+	cd frontend && npm install && npm run build
+
+frontend-check:
+	cd frontend && npm run check && npm test
+
+# Desktop app: build/bin/gocompare(.app) under cmd/gocompare.
+gui:
+	cd cmd/gocompare && GOTOOLCHAIN=local $(WAILS) build -ldflags "$(LDFLAGS)"
+
+# Desktop app with hot reload; also served at http://localhost:34115.
+gui-dev:
+	cd cmd/gocompare && GOTOOLCHAIN=local $(WAILS) dev
 
 test:
 	go test ./...
@@ -40,19 +59,13 @@ lint:
 	fi
 
 # What CI runs.
-check: vet race lint
+check: vet race lint frontend-check
 	@test -z "$$(gofmt -l .)" || (echo "gofmt needed:"; gofmt -l .; exit 1)
 
 # Rewrite golden files after an intentional output change; review the diff.
 golden:
 	go test ./cmd/gocompare -run Golden -update
 
-# Phase 0.5 spike (needs the Wails CLI; see spike/wailsview/README.md).
-spike:
-	cd spike/wailsview && wails dev
-
-spike-build:
-	cd spike/wailsview && wails build
 
 clean:
-	rm -rf bin/
+	rm -rf bin/ cmd/gocompare/build/bin

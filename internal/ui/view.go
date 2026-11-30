@@ -1,0 +1,205 @@
+package ui
+
+import (
+	"bytes"
+	"fmt"
+	"os"
+	"path/filepath"
+	"time"
+	"unicode/utf8"
+
+	"compare/internal/diff"
+	"compare/internal/rules"
+	"compare/internal/settings"
+	"compare/internal/textio"
+)
+
+// FileInfo describes one side of a comparison.
+type FileInfo struct {
+	Path       string `json:"path"`
+	Name       string `json:"name"`
+	Size       int64  `json:"size"`
+	ModTime    string `json:"modTime"` // RFC 3339
+	Binary     bool   `json:"binary"`
+	Encoding   string `json:"encoding"`
+	BOM        bool   `json:"bom"`
+	LineEnding string `json:"lineEnding"`
+	Mixed      bool   `json:"mixedLineEndings"`
+	Lines      int    `json:"lines"`
+}
+
+// Row flags (the fourth element of each row).
+const (
+	FlagUnimportant = 1 << iota
+)
+
+// RowSpans holds the intra-line highlights for one row, as UTF-16 offsets
+// (what CodeMirror and JavaScript strings use).
+type RowSpans struct {
+	Row   int      `json:"row"`
+	Left  [][2]int `json:"left,omitempty"`
+	Right [][2]int `json:"right,omitempty"`
+}
+
+// TextView is the payload for a text comparison tab. It is deliberately
+// compact (Plan.md Risk 3): each side's text once, plus one small array per
+// row; highlights are listed only for rows that have them.
+type TextView struct {
+	Left  FileInfo `json:"left"`
+	Right FileInfo `json:"right"`
+
+	LeftLines  []string `json:"leftLines"`
+	RightLines []string `json:"rightLines"`
+	// Rows holds [kind, leftLine, rightLine, flags]: kind as diff.RowKind
+	// (0 same, 1 changed, 2 left-only, 3 right-only), 1-based line numbers
+	// with 0 for a filler side, and Flag* bits.
+	Rows  [][4]int   `json:"rows"`
+	Spans []RowSpans `json:"spans"`
+	// Hunks holds [startRow, endRow, unimportant(0/1)], end exclusive.
+	Hunks [][3]int `json:"hunks"`
+
+	Identical  bool    `json:"identical"`
+	Algorithm  string  `json:"algorithm"`
+	DiffMillis float64 `json:"diffMillis"`
+}
+
+// BuildTextView loads two files and compares them with the given settings.
+func BuildTextView(leftPath, rightPath string, st settings.Settings) (*TextView, error) {
+	fallback, err := textio.ParseEncoding(st.Fallback)
+	if err != nil {
+		fallback = textio.Windows1252
+	}
+	load := func(side, p string) (*textio.File, FileInfo, error) {
+		fi, err := os.Stat(p)
+		if err != nil {
+			return nil, FileInfo{}, describe(side, p, err)
+		}
+		if fi.IsDir() {
+			return nil, FileInfo{}, fmt.Errorf("%s: %s is a folder", side, p)
+		}
+		f, err := textio.LoadWith(p, textio.Options{Fallback: fallback})
+		if err != nil {
+			return nil, FileInfo{}, describe(side, p, err)
+		}
+		return f, fileInfo(f, fi), nil
+	}
+	lf, li, err := load("left", leftPath)
+	if err != nil {
+		return nil, err
+	}
+	rf, ri, err := load("right", rightPath)
+	if err != nil {
+		return nil, err
+	}
+
+	v := &TextView{Left: li, Right: ri, Algorithm: st.Algorithm, Rows: [][4]int{}, Spans: []RowSpans{}, Hunks: [][3]int{}}
+	if lf.Binary || rf.Binary {
+		// Binary compare and the hex view arrive in Phase 7.
+		v.Identical = bytes.Equal(lf.Data, rf.Data)
+		v.LeftLines, v.RightLines = []string{}, []string{}
+		return v, nil
+	}
+
+	alg, err := diff.ParseAlgorithm(st.Algorithm)
+	if err != nil {
+		alg = diff.Histogram
+	}
+	start := time.Now()
+	lin, rin := rules.Input(lf, st.Compare), rules.Input(rf, st.Compare)
+	ops, err := diff.Compare(lin, rin, diff.Options{Algorithm: alg})
+	if err != nil {
+		return nil, err
+	}
+	rows := diff.Align(ops, lf.Lines, rf.Lines)
+	if g, err := diff.ParseGranularity(st.Intraline); err == nil {
+		diff.AddIntraline(rows, g)
+	}
+	hunks := diff.Hunks(rows)
+	v.DiffMillis = float64(time.Since(start).Microseconds()) / 1000
+
+	v.LeftLines, v.RightLines = nonNil(lf.Lines), nonNil(rf.Lines)
+	v.Identical = rules.SameContent(lin, rin)
+	v.Rows = make([][4]int, len(rows))
+	for i, r := range rows {
+		v.Rows[i][0] = int(r.Kind)
+		if r.Left != nil {
+			v.Rows[i][1] = r.Left.Num
+		}
+		if r.Right != nil {
+			v.Rows[i][2] = r.Right.Num
+		}
+		if r.Unimportant {
+			v.Rows[i][3] |= FlagUnimportant
+		}
+		if len(r.LeftSpans) > 0 || len(r.RightSpans) > 0 {
+			rs := RowSpans{Row: i}
+			if r.Left != nil {
+				rs.Left = utf16Spans(r.Left.Text, r.LeftSpans)
+			}
+			if r.Right != nil {
+				rs.Right = utf16Spans(r.Right.Text, r.RightSpans)
+			}
+			v.Spans = append(v.Spans, rs)
+		}
+	}
+	for _, h := range hunks {
+		u := 0
+		if h.Unimportant {
+			u = 1
+		}
+		v.Hunks = append(v.Hunks, [3]int{h.Start, h.End, u})
+	}
+	return v, nil
+}
+
+func nonNil(s []string) []string {
+	if s == nil {
+		return []string{}
+	}
+	return s
+}
+
+func fileInfo(f *textio.File, fi os.FileInfo) FileInfo {
+	info := FileInfo{
+		Path:    f.Path,
+		Name:    filepath.Base(f.Path),
+		Size:    fi.Size(),
+		ModTime: fi.ModTime().Format(time.RFC3339),
+		Binary:  f.Binary,
+		Lines:   len(f.Lines),
+	}
+	if !f.Binary {
+		eol, mixed := f.LineEnding()
+		info.Encoding, info.BOM, info.LineEnding, info.Mixed = f.Encoding.String(), f.BOM, eol.String(), mixed
+	}
+	return info
+}
+
+// utf16Spans converts UTF-8 byte spans into UTF-16 code-unit offsets.
+// Characters outside the Basic Multilingual Plane (emoji, for example) take
+// two UTF-16 units, so the offsets can differ from rune counts too.
+func utf16Spans(text string, spans []diff.Span) [][2]int {
+	if len(spans) == 0 {
+		return nil
+	}
+	out := make([][2]int, 0, len(spans))
+	byteOff, u16 := 0, 0
+	advance := func(to int) int {
+		for byteOff < to {
+			r, size := utf8.DecodeRuneInString(text[byteOff:])
+			byteOff += size
+			if r >= 0x10000 {
+				u16 += 2
+			} else {
+				u16++
+			}
+		}
+		return u16
+	}
+	for _, sp := range spans {
+		s := advance(sp.Start)
+		e := advance(sp.End)
+		out = append(out, [2]int{s, e})
+	}
+	return out
+}
