@@ -174,7 +174,7 @@ Tags used in this revision:
 5. Add command-line launch: `gocompare left right` opens the GUI and picks file or folder mode automatically. *(moved from Phase 6)*
 6. Add a settings store (theme, font, default options) separate from sessions.
 
-**Status: done (2026-11-29), pending the native-only checks below.**
+**Status: done (2026-11-29).** All checks passed, including the native-window ones.
 - **Stack:** Svelte 5 + TypeScript (the user's choice), Vite, CodeMirror 6, Wails v2.12.0 in the main module.
   - Exact npm pins, each at least 2 weeks old.
   - `go.sum` hashes cross-checked against the sumdb-verified spike `go.sum`.
@@ -202,11 +202,11 @@ Tags used in this revision:
   - Folder tab, binary files, error toasts, ⌘W, F5 without a page reload.
   - 100k-line files with equal pane heights.
   - Fixed during review: long paths hid the file name; raw `stat` errors.
-- **Still for the user (native window only):**
-  - drag and drop from Finder: ___
-  - File…/Folder… dialogs: ___
-  - Ctrl+Tab: ___
-  - `make gui` produces a working `.app`: ___
+- **Verified by the user in the native window (2026-11-29):**
+  - drag and drop from Finder: passed
+  - File…/Folder… dialogs: passed
+  - Ctrl+Tab: passed
+  - `make gui` produces a working `.app`: passed
 - **Notes:**
   - The sandbox can't run `wails build/dev` because Wails calls `sysctl`; the equivalent tagged `go build` works.
   - `wails.json` sets `reloaddirs: ../../internal` so `wails dev` rebuilds on changes there.
