@@ -275,7 +275,9 @@ func diffDocs(left, right *editor.Doc, st settings.Settings, cons ConstraintSet,
 		return nil, err
 	}
 	dc := cons.toDiff()
-	ops, err := diff.Compare(lin, rin, diff.Options{Algorithm: alg, Constraints: dc})
+	// The app always uses the indent heuristic (git's default too); the CLI
+	// keeps diff(1)'s output unless asked.
+	ops, err := diff.Compare(lin, rin, diff.Options{Algorithm: alg, Constraints: dc, IndentHeuristic: true})
 	if err != nil {
 		return nil, err
 	}

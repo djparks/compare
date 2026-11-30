@@ -53,6 +53,7 @@ func TestDiffExitCodes(t *testing.T) {
 		{"bad regex", []string{"diff", "-ignore-regex", "(", td + "/comment-a.go", td + "/comment-b.go"}, exitError},
 		{"replace", []string{"diff", "-replace", "first=second", td + "/comment-a.go", td + "/comment-b.go"}, exitSame},
 		{"bad replace", []string{"diff", "-replace", "first", td + "/comment-a.go", td + "/comment-b.go"}, exitError},
+		{"indent heuristic", []string{"diff", "-indent-heuristic", td + "/left.txt", td + "/right.txt"}, exitDiffer},
 		{"moves", []string{"diff", "-json", "-moves", td + "/left.txt", td + "/right.txt"}, exitDiffer},
 		{"folders same", []string{"folders", "../../internal/fsx", "../../internal/fsx"}, exitSame},
 		{"folders differ", []string{"folders", "-method", "content", "../../internal/fsx", "../../internal/ui"}, exitDiffer},

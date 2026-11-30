@@ -37,6 +37,9 @@ bin/gocompare diff -isolate left:4 -json left.txt right.txt   # Isolate: never p
 bin/gocompare diff -i -b -B left.txt right.txt  # ignore case, whitespace changes, blank lines
 bin/gocompare diff -diff-algorithm histogram left.txt right.txt  # often more readable, and faster on big files
 bin/gocompare diff -json -intraline char left.txt right.txt      # rows with character-level highlights
+bin/gocompare diff -indent-heuristic left.txt right.txt   # place ambiguous blocks like git (not diff -u compatible)
+bin/gocompare diff -type auto a.go b.go          # file-type rules: comment-only changes don't count
+bin/gocompare diff -ignore-regex '\d{4}-\d\d-\d\d' -replace oldName=newName a.txt b.txt
 bin/gocompare help
 bin/gocompare diff -h                           # all flags
 ```

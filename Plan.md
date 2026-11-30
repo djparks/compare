@@ -161,7 +161,7 @@ Tags used in this revision:
 **Phase 1 is complete (2026-11-29).** Notes for later phases:
 - **Recommendation: make histogram the GUI default** (readability and speed). Keep Myers as the CLI default for `diff` compatibility.
 - **Myers is slow on huge files with thousands of change blocks** (4.8 s at 1M lines / 20k blocks), because its cost grows with the edit distance. If that matters in practice, add GNU diff's "too expensive" heuristic, or split on unique-line anchors first.
-- **Slider heuristic:** when a block can slide (e.g. which `}` an inserted function claims), neither algorithm picks the indentation-friendly position. Git's `--indent-heuristic` is the model. Candidate for Phase 7.
+- **Slider heuristic:** when a block can slide (e.g. which `}` an inserted function claims), neither algorithm picks the indentation-friendly position. Git's `--indent-heuristic` is the model. *Done 2026-11-30 (see Phase 7).*
 - **Pairing:** in-order pairing still mismatches lines inside a hunk (e.g. `iota`→`theta-and-a-half` in the test fixtures). Phase 7.2 similarity pairing plugs into `pairInOrder`.
 - **`rules` key generation with ignore options** is the slowest per-line step (144 ms per 1M lines, mostly Unicode case folding). Fine for now.
 
@@ -516,7 +516,21 @@ These are the features that make the tool smart, so budget extra time for them.
   - The replacement prefill spanned from the first to the last difference on a line. With equal token counts it now takes the first differing word.
   - The hex view's last row was misaligned, because whitespace-only padding was dropped.
   - The info bar showed a format dropdown and empty encoding menus for binary files; it now says "Binary".
-- **Seen, not fixed (Phase 1 note):** after a re-diff, histogram can match an ambiguous `}` to the "wrong" block, which marks a closing brace as deleted. git's indent heuristic is the known fix (a slider heuristic).
+- **Indent heuristic (added 2026-11-30, after the check):**
+  - **The problem:** after the replacement, histogram matched Discount's `}` to the moved function's brace, so Discount's brace showed as deleted.
+  - **The fix:** `diff/slider.go` ports git's `--indent-heuristic`, with the same scoring and constants as xdiff's `xdl_change_compact`. A run of pure deletions or insertions slides while the lines at its edges match, and the position with the best indent and blank-line score wins.
+    - Runs may include minor (skipped) lines, which matters when comments are unimportant: the `// Tax…` comment line sat inside the deleted run.
+    - Anchored and isolated lines never move.
+  - **Where it's on:** always in the app (`diff.Options.IndentHeuristic`). The CLI uses it only with `-indent-heuristic`, so `gocompare diff` still matches `diff -u`.
+  - **Tests:**
+    - A function inserted between two others ends up as the whole function plus its blank line, from every possible starting offset, for insertions and deletions.
+    - A fixed line blocks a slide.
+    - 3,000 random scripts stay valid and just as short.
+    - A third of the constrained random cases run with it on: anchors stay on one row and isolated lines stay unpaired (also checked over 40 extra seeds, about 240,000 cases).
+    - A regression test with the exact files from the app check fails without the heuristic and passes with it.
+  - **Bug found by those random tests:** a run inside an Align With block could slide out of the block, because a run's own line becomes an equal line when it slides. That line must be free to move as well.
+  - **Speed:** re-diff is unchanged (2.6 ms at 10k lines, 23 ms at 100k).
+  - **Not yet seen in the running app:** `wails dev` exited after the Go rebuild.
 - **One mechanism for 7.3, 7.5 and 7.6:** comments (when they're unimportant), ignore patterns and replacements are all applied to the *comparison key*, never to the shown text. That way, lines that differ only in those parts become the existing "same but unimportant" rows. Minor, navigation and the overview map handle them with no new code. A line that held *only* such text (a comment line, a timestamp line) may come and go, like a blank line under IgnoreBlankLines.
 - **What each step became:**
   1. **Moved blocks** (`diff.DetectMoves`): runs of deleted lines that reappear, unchanged by key, elsewhere among the inserted lines. Longer blocks are claimed first, and each line belongs to at most one move.

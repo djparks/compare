@@ -51,11 +51,15 @@ fmt:
 	gofmt -w .
 
 # Uses golangci-lint if installed, otherwise staticcheck via go run.
+# staticcheck is pinned to 2025.1.1 (v0.6.1) to run on Go 1.24; @latest
+# (v0.8.2 on 2026-11-29) needs Go 1.26 and made go run download it.
+STATICCHECK ?= honnef.co/go/tools/cmd/staticcheck@v0.6.1
+
 lint:
 	@if command -v golangci-lint >/dev/null 2>&1; then \
 		golangci-lint run ./...; \
 	else \
-		go run honnef.co/go/tools/cmd/staticcheck@latest ./...; \
+		go run $(STATICCHECK) ./...; \
 	fi
 
 # What CI runs.

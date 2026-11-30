@@ -325,7 +325,8 @@ func TestSkipRandom(t *testing.T) {
 			}
 		}
 		alg := Algorithm(iter % 2) // alternate Myers and Histogram
-		ops, err := Compare(Input{a, skipA}, Input{b, skipB}, Options{Algorithm: alg, Constraints: c})
+		// A third of the cases also slide runs with the indent heuristic.
+		ops, err := Compare(Input{a, skipA}, Input{b, skipB}, Options{Algorithm: alg, Constraints: c, IndentHeuristic: iter%3 == 0})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -494,7 +495,7 @@ func TestBlocksRandom(t *testing.T) {
 			}
 		}
 		alg := Algorithm(iter % 2)
-		ops, err := Compare(Input{Keys: a}, Input{Keys: b}, Options{Algorithm: alg, Constraints: c})
+		ops, err := Compare(Input{Keys: a}, Input{Keys: b}, Options{Algorithm: alg, Constraints: c, IndentHeuristic: iter%3 == 0})
 		if err != nil {
 			t.Fatalf("valid constraints rejected: %v\n%+v", err, c)
 		}

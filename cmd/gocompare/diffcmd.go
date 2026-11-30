@@ -83,6 +83,7 @@ func runDiff(args []string, stdout, stderr io.Writer) int {
 		return nil
 	})
 	moves := fs.Bool("moves", false, "with -json, mark blocks of lines that moved")
+	indent := fs.Bool("indent-heuristic", false, "place ambiguous added or removed blocks where they read best, as git does (output may differ from diff)")
 	fs.Usage = func() {
 		fmt.Fprintln(stderr, "Usage: gocompare diff [flags] <left> <right>")
 		fs.PrintDefaults()
@@ -148,7 +149,7 @@ func runDiff(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintf(stderr, "gocompare: %v\n", err)
 		return exitError
 	}
-	ops, err := diff.Compare(leftIn, rightIn, diff.Options{Algorithm: alg, Constraints: &cons})
+	ops, err := diff.Compare(leftIn, rightIn, diff.Options{Algorithm: alg, Constraints: &cons, IndentHeuristic: *indent})
 	if err != nil {
 		fmt.Fprintf(stderr, "gocompare: %v\n", err)
 		return exitError

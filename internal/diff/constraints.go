@@ -202,6 +202,10 @@ func LinesWith(a, b []string, c *Constraints) ([]Op, error) {
 type Options struct {
 	Algorithm   Algorithm
 	Constraints *Constraints // user alignments and isolations; may be nil
+	// IndentHeuristic slides ambiguous runs of added or removed lines to
+	// where they read best (git's --indent-heuristic; see slider.go). The
+	// script is just as short, but no longer always what diff(1) prints.
+	IndentHeuristic bool
 }
 
 // Input is one side of a comparison.
@@ -237,7 +241,11 @@ func Compare(left, right Input, o Options) ([]Op, error) {
 	}
 	if c.IsZero() && !anyTrue(left.Skip) && !anyTrue(right.Skip) {
 		ia, ib := intern(a, b)
-		return diffIDs(ia, ib, o.Algorithm), nil
+		ops := diffIDs(ia, ib, o.Algorithm)
+		if o.IndentHeuristic {
+			ops = slideIndent(ops, a, b, nil, nil, nil, nil)
+		}
+		return ops, nil
 	}
 
 	ia, ib := intern(a, b)
@@ -273,6 +281,30 @@ func Compare(left, right Input, o Options) ([]Op, error) {
 		prevA, prevB = le, re
 	}
 	s.segment(prevA, len(a), prevB, len(b))
+	if o.IndentHeuristic {
+		// Anchored and isolated lines stay where the constraints put them.
+		fixedA, fixedB := c.isolationMask(Left, len(a)), c.isolationMask(Right, len(b))
+		if fixedA == nil {
+			fixedA = make([]bool, len(a))
+		}
+		if fixedB == nil {
+			fixedB = make([]bool, len(b))
+		}
+		var anchors []Anchor
+		if c != nil {
+			anchors = c.Anchors
+		}
+		for _, an := range anchors {
+			le, re := an.Ends()
+			for i := an.Left; i < le; i++ {
+				fixedA[i] = true
+			}
+			for j := an.Right; j < re; j++ {
+				fixedB[j] = true
+			}
+		}
+		s.ops = slideIndent(s.ops, a, b, fixedA, fixedB, skipA, skipB)
+	}
 	return s.ops, nil
 }
 
