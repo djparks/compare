@@ -47,6 +47,8 @@
   let stale = $derived(plan !== null && planKey !== key);
   let totals = $derived(plan ? describeActions(plan.actions) : null);
   let modeInfo = $derived(MODES.find((m) => m.mode === mode)!);
+  /** The mode the shown preview was made with (the choice may have changed since). */
+  let planInfo = $derived(MODES.find((m) => m.mode === (plan?.mode ?? mode))!);
 
   $effect(() => {
     leftPath = tab.left;
@@ -110,14 +112,14 @@
     if (totals.overwrites) msg += `\n${totals.overwrites.toLocaleString()} existing files will be replaced.`;
     const ok = totals.deletes ? `Delete and Sync` : "Sync";
     const choice = await app.ask({
-      title: modeInfo.label,
+      title: planInfo.label,
       message: msg,
       buttons: ["Cancel", ok],
       primary: totals.deletes ? undefined : ok,
       danger: totals.deletes ? ok : undefined,
     });
     if (choice !== ok) return;
-    const res = await s.apply($state.snapshot(plan.actions) as FolderAction[], { trash, preserveTimes, preservePerms }, `Sync (${modeInfo.label.toLowerCase()})`, true);
+    const res = await s.apply($state.snapshot(plan.actions) as FolderAction[], { trash, preserveTimes, preservePerms }, `Sync (${planInfo.label.toLowerCase()})`, true);
     if (res) {
       result = res;
       plan = null;
@@ -220,7 +222,7 @@
     {:else if plan && totals}
       <section class="plan" aria-label="Preview">
         <header>
-          <h3>Preview: {modeInfo.label}</h3>
+          <h3>Preview: {planInfo.label}</h3>
           <span class="muted">
             {#if plan.actions.length === 0}
               Nothing to do — the folders are in sync for this mode.

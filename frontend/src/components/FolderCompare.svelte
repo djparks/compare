@@ -47,7 +47,9 @@
   let filter = $state<FolderFilter>("all");
   let expanded = $state.raw<Set<string>>(new Set());
   let selected = $state.raw<Set<string>>(new Set());
-  let cursor = $state(-1); // position in `visible`
+  // The cursor follows its item (by key) when rows are added, removed or
+  // filtered; `cursor` is its position in `visible` (-1: none or hidden).
+  let cursorKey = $state("");
   let anchor = -1;
   let side = $state<SideName>("left");
   let pending = $state<{ key: string; side: SideName; name: string } | null>(null);
@@ -62,6 +64,7 @@
   let keep = $derived(filterRows(rows, filter));
   let visible = $derived(visibleRows(rows, keep, expanded));
   let byKey = $derived(new Map(rows.map((r, i) => [r.key, i])));
+  let cursor = $derived(cursorKey ? visible.indexOf(byKey.get(cursorKey) ?? -1) : -1);
   let first = $derived(Math.max(0, Math.floor(scrollTop / ROW_H) - 5));
   let last = $derived(Math.min(visible.length, Math.ceil((scrollTop + listH) / ROW_H) + 5));
   let aligned = $derived(rows.filter((r) => r.aligned).length);
@@ -93,7 +96,7 @@
   function resetView() {
     expanded = expandDifferences(rows);
     selected = new Set();
-    cursor = -1;
+    cursorKey = "";
     pending = null;
   }
 
@@ -105,7 +108,7 @@
   /** Keeps the selection to rows that still exist after a refresh. */
   function pruneSelection() {
     selected = new Set([...selected].filter((k) => byKey.has(k)));
-    if (cursor >= visible.length) cursor = visible.length - 1;
+    if (cursorKey && !byKey.has(cursorKey)) cursorKey = "";
   }
 
   onMount(() => {
@@ -170,7 +173,7 @@
       selected = new Set([r.key]);
       anchor = pos;
     }
-    cursor = pos;
+    cursorKey = r.key;
     scrollIntoView(pos);
   }
 
@@ -423,7 +426,7 @@
     if (!r) return;
     side = which;
     if (!selected.has(r.key)) select(pos);
-    else cursor = pos;
+    else cursorKey = r.key;
     const sel = selectedRows();
     const single = sel.length === 1 ? sel[0] : undefined;
     const on = (w: SideName) => sel.some((x) => hasSide(x, w));
@@ -680,7 +683,7 @@
     grid-template-columns: minmax(0, 1fr) 28px minmax(0, 1fr);
   }
   .header {
-    grid-template-columns: minmax(0, 1fr) 72px 120px 28px minmax(0, 1fr) 72px 120px;
+    grid-template-columns: minmax(0, 1fr) 72px 136px 28px minmax(0, 1fr) 72px 136px;
     font-size: 12px;
     color: var(--muted);
     border-bottom: 1px solid var(--border);
@@ -720,7 +723,7 @@
   }
   .cells {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) 72px 120px;
+    grid-template-columns: minmax(0, 1fr) 72px 136px;
     min-width: 0;
     cursor: default;
   }

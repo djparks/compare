@@ -401,7 +401,19 @@ These are the features that make the tool smart, so budget extra time for them.
 5. Add delete (to the system trash where possible), rename, "make folder", and touch (set mtime). *(expanded)*
 6. Update the result incrementally after operations, instead of rescanning the whole tree. *(new)*
 
-**Status (2026-11-29): implemented and unit-tested (Go and frontend), and the GUI build passes. Not yet checked in the running app: the sandbox can't run `wails dev`. Waiting for that check and the user's review.**
+**Status (2026-11-29): implemented, unit-tested (Go and frontend), and checked in the running app by Claude (Chrome against `wails dev`). Waiting for the user's review.**
+- **Verified in the running app by Claude:**
+  - The tree, status marks, newer times, hatched missing sides, and counts all match a fixture with nested, one-sided, newer and empty folders. `.DS_Store` is excluded by default.
+  - All six filters show exactly the expected rows.
+  - Options dialog: Content plus `.gitignore` hides `build/` and leaves 3 files different.
+  - Align With: `foo_v1.txt` paired with `foo_v2.txt` shows as same, with the purple bar, and the pair was restored after a reload.
+  - Copy → on a file (Replace prompt; the time is kept) and on a left-only folder with a subfolder (both levels become same).
+  - Rename on the right pairs the file with its left namesake.
+  - Delete with Move to Trash goes through Finder's API with no error.
+  - Double-click opens a text tab. No console errors.
+- **Fixed during that check:**
+  - The Modified column cut off the time; it's wider now.
+  - The keyboard cursor kept its row position when rows changed, so it landed on another item; it now follows its item by key.
 - **New package `internal/fsx`** (headless):
   - `Compare` scans both trees at once (a bounded pool of goroutines reads folders), pairs entries folder by folder, compares file pairs with a worker pool, and rolls the statuses up into each folder (`Counts`).
   - Everything can be cancelled through a `context.Context`, and progress goes through a callback.
@@ -451,7 +463,16 @@ These are the features that make the tool smart, so budget extra time for them.
 3. Add options: delete to trash vs. permanent delete, copy empty folders, and preserve timestamps and permissions.
 4. Write an action log and summarize the results. Keep going on errors and report them at the end.
 
-**Status (2026-11-29): implemented and unit-tested; not yet checked in the running app (same reason as Phase 5).**
+**Status (2026-11-29): implemented, unit-tested, and checked in the running app by Claude. Waiting for the user's review.**
+- **Verified in the running app by Claude:**
+  - Update-right preview: 4 copies, one of them a replace, and 3 skips with their reasons ("neither is newer", "right is newer").
+  - Changing the mode marks the preview stale and disables Apply.
+  - Mirror to right with permanent deletes:
+    - The preview lists 7 copies and 2 deletes, and the confirmation is red.
+    - Apply copied 7 files and deleted 2.
+    - The log lists the deletes first, all ok.
+    - `gocompare folders` then reports only the aligned foo pair, which the CLI doesn't know about.
+- **Fixed during that check:** a stale preview's heading named the newly chosen mode, not the mode the plan was made with.
 1. **Modes:** update right, update left, update both, mirror to right, and mirror to left.
    - Updates copy new and newer files. They never delete, and never overwrite a newer file; such files are listed as skipped with the reason.
    - A file that differs where neither side is newer (for example, same time but different content) is skipped as a conflict.
