@@ -105,7 +105,8 @@ class AppState {
   }
   /** Binds a tab to a named session, or unbinds it (null). */
   bind(id: number, session: { id: string; name: string } | null) {
-    this.tabs = bindTab(this.tabs, id, session);
+    const next = bindTab(this.tabs, id, session);
+    if (next !== this.tabs) this.tabs = next;
   }
   update(id: number, left: string, right: string) {
     this.tabs = updateTab(this.tabs, id, left, right);

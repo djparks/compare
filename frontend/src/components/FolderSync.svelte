@@ -51,12 +51,19 @@
   /** The mode the shown preview was made with (the choice may have changed since). */
   let planInfo = $derived(MODES.find((m) => m.mode === (plan?.mode ?? mode))!);
 
+  // Reopen only when the paths change (binding the tab to a session, say,
+  // replaces the tab object without changing them).
+  let openedPaths = ["", ""];
   $effect(() => {
-    leftPath = tab.left;
-    rightPath = tab.right;
+    const l = tab.left;
+    const r = tab.right;
+    if (l === openedPaths[0] && r === openedPaths[1]) return;
+    openedPaths = [l, r];
+    leftPath = l;
+    rightPath = r;
     plan = null;
     result = null;
-    void openSession(tab.left, tab.right);
+    void openSession(l, r);
   });
 
   // --- session -------------------------------------------------------------

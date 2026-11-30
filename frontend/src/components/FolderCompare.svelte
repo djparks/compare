@@ -71,9 +71,14 @@
   let aligned = $derived(rows.filter((r) => r.aligned).length);
 
   // --- loading ------------------------------------------------------------
+  // Reload only when the paths change (binding the tab to a session, say,
+  // replaces the tab object without changing them).
+  let loadedPaths = ["", ""];
   $effect(() => {
     const l = tab.left;
     const r = tab.right;
+    if (l === loadedPaths[0] && r === loadedPaths[1]) return;
+    loadedPaths = [l, r];
     leftPath = l;
     rightPath = r;
     void load(l, r);
@@ -89,7 +94,11 @@
   });
 
   async function load(l: string, r: string) {
-    if (!(await s.open(l, r, tab.session ?? ""))) return;
+    restoring = true;
+    if (!(await s.open(l, r, tab.session ?? ""))) {
+      restoring = false;
+      return;
+    }
     const o = s.opened!;
     restoring = true;
     filter = (FOLDER_FILTERS.some((f) => f.mode === o.filter) ? o.filter : "all") as FolderFilter;
@@ -101,7 +110,9 @@
 
   // --- session -------------------------------------------------------------
   let saveSessionOpen = $state(false);
-  let restoring = false;
+  // True until the session's filter is restored, so the default filter
+  // isn't saved over it when the comparison opens.
+  let restoring = true;
 
   // The tree filter is part of the session.
   $effect(() => {

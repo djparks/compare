@@ -53,8 +53,13 @@ export function cycleTab(t: Tabs, delta: number): Tabs {
   return next ? { ...t, active: next.id } : t;
 }
 
-/** Binds a tab to a named session (or, with null, unbinds it). */
+/**
+ * Binds a tab to a named session (or, with null, unbinds it). Returns t
+ * itself when nothing changes, so code that watches the tab isn't woken.
+ */
 export function bindTab(t: Tabs, id: number, session: { id: string; name: string } | null): Tabs {
+  const tab = t.list.find((x) => x.id === id);
+  if (!tab || tab.kind === "home" || (tab.session === session?.id && tab.title === session?.name)) return t;
   return {
     ...t,
     list: t.list.map((tab) =>

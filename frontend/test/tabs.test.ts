@@ -111,7 +111,10 @@ describe("sessions in tabs", () => {
     expect(tabTitle(t.list[1]!)).toBe("Review");
     t = bindTab(t, 2, { id: "s2", name: "Other" });
     expect(tabTitle(t.list[2]!)).toBe("Other");
+    // Binding again to the same session changes nothing (no new objects).
+    expect(bindTab(t, 2, { id: "s2", name: "Other" })).toBe(t);
     t = bindTab(t, 2, null);
+    expect(bindTab(t, 2, null)).toBe(t);
     expect(tabTitle(t.list[2]!)).toBe("c ↔ d");
     expect(tabTitle({ id: 9, kind: "sync", left: "/p", right: "/q", title: "Backup" })).toBe("Sync: Backup");
   });

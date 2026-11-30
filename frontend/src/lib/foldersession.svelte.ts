@@ -23,7 +23,7 @@ export interface Busy {
 }
 
 export class FolderSession {
-  id = 0;
+  id = $state(0);
   view = $state<FolderView | null>(null);
   busy = $state<Busy | null>(null);
   error = $state("");

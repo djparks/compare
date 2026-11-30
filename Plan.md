@@ -587,7 +587,22 @@ These are the features that make the tool smart, so budget extra time for them.
 
 > **Note:** Sessions are listed after Folder Compare, but the schema is shared by every phase. Consider starting a minimal session (paths + options) in Phase 2 and extending it each phase.
 
-**Status (2026-11-30): implemented and tested (Go and frontend), and the GUI build passes. Not yet checked in the running app: `wails dev` exits after Go rebuilds, and the sandbox can't restart it.**
+**Status (2026-11-30): implemented, tested, and checked in the running app by Claude (Chrome against `wails dev`). Waiting for the user's review.**
+- **Verified in the running app by Claude:**
+  - **Migration of the user's real data:** the old `constraints.json` (left.go/right.go, with a replacement) and `folders.json` (L/R, one Align With pair) became two auto-saved sessions, with stable ids and their state intact. Both showed up again in the app ("1 replacement", "1 aligned").
+  - **Save Session** from a text tab (with a group): the tab title became the session name.
+    - Reopening from Home restored the Diffs filter and the replacement.
+    - Rename moved the session to another group, and the open tab's title followed.
+  - **Sync session:** Mirror to right saved as "Backup test". Opening the same folders swapped showed **Mirror to left**.
+  - **Deleting it** from Home (with confirmation): the open tab fell back to "Sync: L ↔ R".
+  - **Folder tab:** the filter (Orphans) was restored after closing and reopening.
+  - `gocompare sessions` listed the saved session from the real config. No console errors.
+  - The test sessions were deleted from the user's config afterwards.
+- **Fixed during that check:**
+  - **The page froze in an infinite loop.** Binding a tab to its session always replaced the tab object, so the folder and sync tabs' "paths changed" effects reopened the session, which bound it again. Now `bindTab` returns the same tabs when nothing changes (test added), and those tabs reopen only when their paths really change.
+  - **The sync tab's Save Session button stayed disabled,** because `FolderSession.id` wasn't reactive.
+  - **The folder filter was saved as "All" on every open,** a side effect of that fix: the effect saving the filter ran before the saved filter was restored. Saving now starts disabled until the filter is restored.
+- **Note:** `wails dev` prints `Unknown message from front end: runtime:ready` when a browser page connects. It's harmless; bound calls work.
 - **Model:** every open comparison is bound to a session record in `sessions.json` (settings folder).
   - **Auto-saved (unnamed):** one per kind and pair of paths, found the other way round too. It's restored whenever that pair is opened, and its state is written as it changes. This replaces Phases 4–7's `constraints.json` and `folders.json`.
   - **Named:** made with "Save Session…". From then on the tab writes to the named session, and its pair's auto-saved session stays as it was.
