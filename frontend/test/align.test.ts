@@ -163,3 +163,30 @@ describe("lineHeightFor", () => {
     expect(lineHeightFor(16)).toBe(24);
   });
 });
+
+describe("changeKinds", () => {
+  it("marks each changed line by kind, for both sides", async () => {
+    const { changeKinds } = await import("../src/lib/align");
+    const rows: [number, number, number, number][] = [
+      [0, 1, 1, 0], // same
+      [1, 2, 2, 0], // changed
+      [2, 3, 0, 0], // left only
+      [3, 0, 3, 0], // right only
+      [0, 4, 4, 1], // same but unimportant
+      [2, 5, 0, 2], // moved
+    ];
+    expect([...changeKinds(rows, 1)]).toEqual([
+      [2, "changed"],
+      [3, "removed"],
+      [4, "minor"],
+      [5, "moved"],
+    ]);
+    expect([...changeKinds(rows, 2)]).toEqual([
+      [2, "changed"],
+      [3, "added"],
+      [4, "minor"],
+    ]);
+    // With Minor on, an ignored difference counts as changed.
+    expect(changeKinds(rows, 1, true).get(4)).toBe("changed");
+  });
+});

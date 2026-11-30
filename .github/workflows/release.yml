@@ -1,0 +1,132 @@
+# Release: push a tag like v1.0.0.
+#
+# 1. GoReleaser builds the command-line tool for every platform and creates
+#    a draft GitHub release.
+# 2. The desktop app is built on each platform's own runner and attached:
+#    macOS (universal .app, zipped; signed and notarized when the secrets
+#    below are set), Windows (NSIS installer), Linux (tar.gz).
+#
+# macOS signing secrets (all optional; without them the app is unsigned):
+#   MACOS_CERT_P12      base64 of a "Developer ID Application" .p12
+#   MACOS_CERT_PASSWORD its password
+#   MACOS_SIGN_IDENTITY e.g. "Developer ID Application: Name (TEAMID)"
+#   APPLE_ID, APPLE_TEAM_ID, APPLE_APP_PASSWORD  for notarytool
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+env:
+  WAILS_VERSION: v2.12.0 # the newest Wails that supports Go 1.24
+
+jobs:
+  cli:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - uses: goreleaser/goreleaser-action@v6
+        with:
+          distribution: goreleaser
+          version: "~> v2"
+          args: release --clean
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+  gui:
+    needs: cli
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos-latest
+            platform: darwin/universal
+          - os: windows-latest
+            platform: windows/amd64
+          - os: ubuntu-22.04 # WebKitGTK 4.0, which Wails v2.12 builds against
+            platform: linux/amd64
+    runs-on: ${{ matrix.os }}
+    env:
+      VERSION: ${{ github.ref_name }}
+      MACOS_CERT_P12: ${{ secrets.MACOS_CERT_P12 }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - name: Linux libraries
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y libgtk-3-dev libwebkit2gtk-4.0-dev
+      - name: NSIS (Windows installer)
+        if: runner.os == 'Windows'
+        run: choco install nsis -y
+      - name: Wails CLI
+        run: go install github.com/wailsapp/wails/v2/cmd/wails@${{ env.WAILS_VERSION }}
+      - name: Frontend (from the lockfile)
+        working-directory: frontend
+        run: npm ci && npm run build
+      - name: Version in the app's metadata
+        shell: bash
+        run: |
+          v="${VERSION#v}"
+          node -e 'const f="cmd/gocompare/wails.json";const j=require("./"+f);j.info.productVersion=process.argv[1];require("fs").writeFileSync(f,JSON.stringify(j,null,2)+"\n")' "$v"
+      - name: Build
+        working-directory: cmd/gocompare
+        shell: bash
+        run: |
+          extra=""
+          if [ "$RUNNER_OS" = "Windows" ]; then extra="-nsis"; fi
+          wails build -s -clean -trimpath -platform ${{ matrix.platform }} $extra -ldflags "-s -w -X main.version=$VERSION"
+
+      - name: Sign and notarize (macOS)
+        if: runner.os == 'macOS' && env.MACOS_CERT_P12 != ''
+        env:
+          MACOS_CERT_PASSWORD: ${{ secrets.MACOS_CERT_PASSWORD }}
+          MACOS_SIGN_IDENTITY: ${{ secrets.MACOS_SIGN_IDENTITY }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          APPLE_APP_PASSWORD: ${{ secrets.APPLE_APP_PASSWORD }}
+        working-directory: cmd/gocompare/build/bin
+        run: |
+          kc="$RUNNER_TEMP/signing.keychain-db"
+          security create-keychain -p ci "$kc"
+          security set-keychain-settings -lut 21600 "$kc"
+          security unlock-keychain -p ci "$kc"
+          echo "$MACOS_CERT_P12" | base64 --decode > "$RUNNER_TEMP/cert.p12"
+          security import "$RUNNER_TEMP/cert.p12" -k "$kc" -P "$MACOS_CERT_PASSWORD" -T /usr/bin/codesign
+          security set-key-partition-list -S apple-tool:,apple: -s -k ci "$kc"
+          security list-keychains -d user -s "$kc" $(security list-keychains -d user | tr -d '"')
+          codesign --force --deep --options runtime --timestamp --sign "$MACOS_SIGN_IDENTITY" gocompare.app
+          ditto -c -k --keepParent gocompare.app notarize.zip
+          xcrun notarytool submit notarize.zip --apple-id "$APPLE_ID" --team-id "$APPLE_TEAM_ID" --password "$APPLE_APP_PASSWORD" --wait
+          xcrun stapler staple gocompare.app
+
+      - name: Package
+        shell: bash
+        working-directory: cmd/gocompare/build/bin
+        run: |
+          mkdir -p "$GITHUB_WORKSPACE/out"
+          case "$RUNNER_OS" in
+            macOS)   ditto -c -k --keepParent gocompare.app "$GITHUB_WORKSPACE/out/gocompare_${VERSION}_macos_universal.zip" ;;
+            Windows) cp ./*installer*.exe "$GITHUB_WORKSPACE/out/gocompare_${VERSION}_windows_amd64_setup.exe" ;;
+            Linux)   tar -czf "$GITHUB_WORKSPACE/out/gocompare_${VERSION}_linux_amd64.tar.gz" gocompare ;;
+          esac
+          ls -l "$GITHUB_WORKSPACE/out"
+      - name: Attach to the release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: gh release upload "$VERSION" out/* --clobber

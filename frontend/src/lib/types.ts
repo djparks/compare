@@ -49,6 +49,7 @@ export interface Settings {
   uiFontFamily: string;
   uiFontSize: number;
   syntax: boolean;
+  palette: "default" | "colorblind";
   keymap: { preset: "default" | "bc"; custom: Record<string, string[]> };
   fontSize: number;
   tabWidth: number;

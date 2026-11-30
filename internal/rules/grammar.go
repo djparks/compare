@@ -15,6 +15,22 @@ type grammar struct {
 	quotes []quote     // strings, longest delimiters first
 }
 
+// starts returns the first bytes of every delimiter: a line without any of
+// them, outside a comment or string, has nothing to strip.
+func (g grammar) starts() string {
+	var b strings.Builder
+	for _, l := range g.line {
+		b.WriteByte(l[0])
+	}
+	for _, bl := range g.block {
+		b.WriteByte(bl[0][0])
+	}
+	for _, q := range g.quotes {
+		b.WriteByte(q.delim[0])
+	}
+	return b.String()
+}
+
 type quote struct {
 	delim     string
 	escapes   bool // backslash escapes the next character
@@ -97,7 +113,12 @@ func StripComments(lines []string, name string) (code []string, hadComment []boo
 	code = make([]string, len(lines))
 	hadComment = make([]bool, len(lines))
 	var st lexState
+	starts := g.starts()
 	for i, line := range lines {
+		if st.blockEnd == "" && st.q == nil && !strings.ContainsAny(line, starts) {
+			code[i] = line // the common case: plain code
+			continue
+		}
 		code[i], hadComment[i] = g.strip(line, &st)
 		if hadComment[i] {
 			code[i] = trimComment(code[i])

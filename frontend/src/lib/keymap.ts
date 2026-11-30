@@ -40,7 +40,50 @@ export const COMMANDS: Command[] = [
   { id: "tab.next", label: "Next tab", group: "Tabs", keys: ["Ctrl+Tab"] },
   { id: "tab.prev", label: "Previous tab", group: "Tabs", keys: ["Ctrl+Shift+Tab"] },
   { id: "settings", label: "Settings", group: "Tabs", keys: ["Mod+,"] },
+  { id: "help.shortcuts", label: "Keyboard shortcuts", group: "Tabs", keys: ["Mod+/"] },
 ];
+
+/** Keys that aren't commands (fixed; not remappable). */
+export const FIXED_KEYS: { keys: string; what: string }[] = [
+  { keys: "Esc", what: "Cancel a pending Align With; close a menu, dialog or find panel" },
+  { keys: "Shift+F10 / Menu key", what: "Open the context menu at the cursor (text panes, folder tree)" },
+  { keys: "↑ ↓ Home End", what: "Folder tree: move; Shift extends the selection" },
+  { keys: "← →", what: "Folder tree: collapse / expand" },
+  { keys: "Enter", what: "Folder tree: open (compare files, or expand a folder)" },
+  { keys: "Del / ⌘⌫", what: "Folder tree: delete on the focused side" },
+  { keys: "⌘/Ctrl+A", what: "Folder tree: select all shown" },
+  { keys: "⌘/Ctrl+Z, ⇧⌘Z / Ctrl+Y", what: "Text panes: undo, redo (each side has its own history)" },
+  { keys: "Tab, ⇧Tab", what: "Text panes: indent, outdent" },
+];
+
+/** The shortcut cheat sheet (docs/SHORTCUTS.md), from COMMANDS. */
+export function shortcutsMarkdown(): string {
+  const one = (k: string) => {
+    const m = display(k, true);
+    const o = display(k, false);
+    return m === o ? m : `${m} / ${o}`;
+  };
+  const both = (keys: string[]) => (keys.length ? keys.map(one).join(", ") : "—");
+  const lines = [
+    "# Keyboard shortcuts",
+    "",
+    "Generated from `frontend/src/lib/keymap.ts`; `frontend/test/docs.test.ts` checks it's current.",
+    "Each shortcut is shown as macOS / Windows and Linux. Change any of them in",
+    "**Settings › Keyboard**, which also offers a Beyond Compare-style preset.",
+    "In the app, ⌘/ (Ctrl+/) shows this list.",
+    "",
+  ];
+  for (const g of [...new Set(COMMANDS.map((c) => c.group))]) {
+    lines.push(`## ${g}`, "", "| Command | gocompare | Beyond Compare style |", "|---|---|---|");
+    for (const c of COMMANDS.filter((x) => x.group === g)) {
+      lines.push(`| ${c.label} | ${both(c.keys)} | ${both(c.bc ?? c.keys)} |`);
+    }
+    lines.push("");
+  }
+  lines.push("## Other keys", "", "These are fixed.", "", "| Keys | What they do |", "|---|---|");
+  for (const f of FIXED_KEYS) lines.push(`| ${f.keys} | ${f.what} |`);
+  return lines.join("\n") + "\n";
+}
 
 export const PRESETS: { id: Preset; label: string }[] = [
   { id: "default", label: "gocompare" },

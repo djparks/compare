@@ -4,7 +4,7 @@ LDFLAGS := -X main.version=$(VERSION)
 
 WAILS ?= $(shell command -v wails 2>/dev/null || echo $(HOME)/go/bin/wails)
 
-.PHONY: all build test race fuzz bench bench-large vet fmt lint check golden \
+.PHONY: all build test race fuzz bench bench-large vet fmt lint check golden dist-cli release-check e2e \
 	frontend frontend-check gui gui-dev clean
 
 all: check build
@@ -70,6 +70,26 @@ check: vet race lint frontend-check
 golden:
 	go test ./cmd/gocompare -run Golden -update
 
+# Command-line binaries for every platform without GoReleaser (CGO off),
+# into dist/.
+CLI_TARGETS := linux/amd64 linux/arm64 darwin/amd64 darwin/arm64 windows/amd64 windows/arm64
+dist-cli:
+	@mkdir -p dist
+	@for t in $(CLI_TARGETS); do \
+		os=$${t%/*}; arch=$${t#*/}; ext=""; [ $$os = windows ] && ext=.exe; \
+		echo "dist/gocompare_$${os}_$${arch}$$ext"; \
+		GOOS=$$os GOARCH=$$arch CGO_ENABLED=0 go build -trimpath -ldflags "-s -w $(LDFLAGS)" \
+			-o dist/gocompare_$${os}_$${arch}$$ext ./cmd/gocompare || exit 1; \
+	done
+
+# Validate .goreleaser.yaml and do a dry run into dist/ (needs goreleaser).
+release-check:
+	goreleaser check && goreleaser release --snapshot --clean
+
+# UI smoke tests: Playwright against the built frontend, using the installed
+# Chrome (see frontend/e2e).
+e2e:
+	cd frontend && npm run build && npm run e2e
 
 clean:
 	rm -rf bin/ cmd/gocompare/build/bin

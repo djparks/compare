@@ -83,6 +83,13 @@
       </label>
       <label class="check"><input type="checkbox" bind:checked={draft.syntax} /> Syntax highlighting</label>
       <label>
+        Difference colours
+        <select bind:value={draft.palette}>
+          <option value="default">Red and green</option>
+          <option value="colorblind">Colour-blind safe (blue and orange)</option>
+        </select>
+      </label>
+      <label>
         Interface font
         <input type="text" bind:value={draft.uiFontFamily} placeholder="System font" spellcheck="false" />
       </label>

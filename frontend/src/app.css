@@ -425,3 +425,56 @@ button.icon {
 .pane .cm-searchMatch-selected {
   background: color-mix(in srgb, var(--accent) 45%, transparent);
 }
+
+/* Colour-blind palette (Settings › Appearance): Okabe–Ito hues, so changed,
+   removed and added never depend on telling red from green. Changed is
+   orange, left-only (removed) blue, right-only (added) reddish purple. */
+:root[data-palette="colorblind"] {
+  --changed: #fde9c8;
+  --left-only: #d6e8f7;
+  --right-only: #f4dcea;
+  --intra: #f5b870;
+  --ov-changed: #e69f00;
+  --ov-left: #0072b2;
+  --ov-right: #cc79a7;
+  /* Moved: bluish green, apart from the orange of "changed". */
+  --moved: #d5efe6;
+  --ov-moved: #009e73;
+}
+@media (prefers-color-scheme: dark) {
+  :root[data-palette="colorblind"]:not([data-theme="light"]) {
+    --changed: #4a3a12;
+    --left-only: #10304a;
+    --right-only: #452338;
+    --intra: #8a5a10;
+    --moved: #0f3a2e;
+  }
+}
+:root[data-palette="colorblind"][data-theme="dark"] {
+  --changed: #4a3a12;
+  --left-only: #10304a;
+  --right-only: #452338;
+  --intra: #8a5a10;
+  --moved: #0f3a2e;
+}
+
+/* Change-kind gutter: a symbol per line, so the kind of change doesn't
+   depend on colour alone. */
+.pane .cm-kind-gutter .cm-gutterElement {
+  width: 12px;
+  text-align: center;
+  font-weight: 700;
+  color: var(--muted);
+}
+.pane .cm-kind-gutter .k-changed {
+  color: var(--ov-changed);
+}
+.pane .cm-kind-gutter .k-removed {
+  color: var(--ov-left);
+}
+.pane .cm-kind-gutter .k-added {
+  color: var(--ov-right);
+}
+.pane .cm-kind-gutter .k-moved {
+  color: var(--ov-moved);
+}

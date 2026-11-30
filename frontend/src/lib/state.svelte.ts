@@ -45,6 +45,7 @@ class AppState {
     new Keymap(bindings(this.settings?.keymap.preset ?? "default", this.settings?.keymap.custom ?? {}), MAC),
   );
   settingsOpen = $state(false);
+  shortcutsOpen = $state(false);
   toasts = $state<Toast[]>([]);
   homeLeft = $state("");
   homeRight = $state("");

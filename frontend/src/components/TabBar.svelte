@@ -27,7 +27,8 @@
       </div>
     {/each}
   </div>
-  <button class="icon settings" title="Settings (⌘,)" aria-label="Settings" onclick={() => (app.settingsOpen = true)}>⚙</button>
+  <button class="icon settings" title="Keyboard shortcuts ({app.keymap.label('help.shortcuts')})" aria-label="Keyboard shortcuts" onclick={() => (app.shortcutsOpen = true)}>?</button>
+  <button class="icon settings" title="Settings ({app.keymap.label('settings')})" aria-label="Settings" onclick={() => (app.settingsOpen = true)}>⚙</button>
 </nav>
 
 <style>

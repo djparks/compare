@@ -42,6 +42,9 @@ type Settings struct {
 	UIFontSize   int    `json:"uiFontSize"`
 	// Syntax turns on syntax highlighting in the text panes.
 	Syntax bool `json:"syntax"`
+	// Palette is "default" or "colorblind" (difference colours that don't
+	// rely on telling red from green).
+	Palette string `json:"palette"`
 	// Keymap is the keyboard shortcut preset and the user's changes.
 	Keymap   Keymap `json:"keymap"`
 	FontSize int    `json:"fontSize"`
@@ -111,8 +114,9 @@ func Defaults() Settings {
 		LineDetails:  true,
 		ContextLines: 3,
 
-		Syntax: true,
-		Keymap: Keymap{Preset: "default", Custom: map[string][]string{}},
+		Syntax:  true,
+		Palette: "default",
+		Keymap:  Keymap{Preset: "default", Custom: map[string][]string{}},
 
 		FileTypes:      rules.BuiltinTypes(),
 		IgnorePatterns: []string{},
@@ -151,6 +155,9 @@ func (s *Settings) normalize() {
 	}
 	if s.ContextLines < 0 || s.ContextLines > 99 {
 		s.ContextLines = d.ContextLines
+	}
+	if !slices.Contains([]string{"default", "colorblind"}, s.Palette) {
+		s.Palette = d.Palette
 	}
 	if s.UIFontSize != 0 && (s.UIFontSize < 9 || s.UIFontSize > 24) {
 		s.UIFontSize = 0

@@ -273,7 +273,7 @@
     </div>
   {/if}
 
-  <footer class="status">
+  <footer class="status" role="status" aria-live="polite">
     <span>{view ? tableSummary(view.result.rows) : ""}</span>
     <span class="muted">
       {#if view}{opts?.keys.length ? "rows by key" : "rows by order"} · {view.millis} ms ·{/if}

@@ -701,6 +701,41 @@ These are the features that make the tool smart, so budget extra time for them.
 4. Build for Windows, macOS, and Linux with GoReleaser. Add macOS code signing/notarization and a Windows installer. *(expanded)*
 5. Write documentation with a shortcut cheat sheet.
 
+**Status (2026-11-30): implemented. The Go and Vitest suites pass. The Playwright smoke tests ran on the user's machine: 7 of 9 passed on the first run, and both failures were test mistakes (now fixed; rerun pending). Checked in the running app (`make gui-dev`). The release workflow runs on the first tag.**
+1. **Performance pass:** new worst-case benchmarks (`BenchmarkRediffHard`, `BenchmarkTableKeyed`, `BenchmarkCompareTree`), profiled with pprof.
+
+   | Benchmark | Before | After |
+   |---|---|---|
+   | Re-diff, 100k lines of code (Go rules, moves, big rewritten runs) | 135 ms | **45 ms** |
+   | Folder compare, 20k files by content | 728 ms, **10.3 GB** allocated | **312 ms, 58 MB** |
+   | Table compare, 200k rows keyed (with JSON) | 188 ms | (unchanged) |
+   | Re-diff, 100k lines, 1% changed | 25 ms | (unchanged) |
+
+   - **Fixes:** similarity scoring now uses sorted packed bigrams with a merge (hash maps were 32% of the time). Comment stripping skips lines without any delimiter characters (22% before). Byte comparison reuses pooled buffers, instead of allocating two 256 KB buffers per file pair.
+   - **Not done (decision): memory-mapping.** Every file is decoded into strings, so mapping would save one copy at best, and would complicate files that change while open. The intra-line cap (10 KB / 2,000 tokens per line pair) was already in place.
+2. **Smoke tests** (`frontend/e2e`, `make e2e`, CI job `e2e`): Playwright 1.65.1 drives the built frontend in the installed Chrome, so there's no browser download.
+   - The Go side is replaced by a stand-in that replays **answers recorded from the real backend**. `TestE2EFixtures` runs the real `ui.App` on sample files and writes `frontend/e2e/fixtures.json`, with paths as `/e2e/…` and times in UTC. Like the golden files, the test fails when the backend's answers change; refresh with `-update`.
+   - Covered: text compare (equal pane heights, F8, change-kind gutter, syntax tokens, Shift+F10 menu, ⌘F); folder compare (tree, Orphans filter, keyboard menu); table compare (keyed rows); keyboard-only (Tab, ⌘/ cheat sheet, ⌘, Settings); the colour-blind palette.
+   - **Runs outside the sandbox only.** With local binding allowed, the preview server starts, but Chrome can't launch inside the macOS sandbox. Run `make e2e` yourself. The e2e files are type-checked apart from Node's `process`.
+   - **First run, 7 of 9 passed.** Both failures were test mistakes. The Orphans check looked for "a.txt", which matches "extra.txt"; it now matches whole row names. F8 from below the only difference had nowhere to go, because F8 doesn't wrap; the test now starts at the top of the file.
+3. **Accessibility:**
+   - A **colour-blind palette** (Settings › Appearance): Okabe-Ito orange for changed, blue for removed, reddish purple for added, in both themes.
+   - A **change-kind gutter** in the text panes: `~` changed, `−` removed, `+` added, `↕` moved, `≈` unimportant. The folder view already had status symbols.
+   - **Context menus from the keyboard** (Shift+F10, the Menu key) in the text panes and the folder tree.
+   - Status bars are `role="status"` (announced by screen readers).
+   - Commands work from the keyboard; ⌘/ lists them.
+   - **In-app check (`make gui-dev`, Chrome):** syntax colours (the Phase 9 fix), the change-kind gutter, F8 ("Difference 1 of 2"), Shift+F10 in a text pane and in the folder tree, the ⌘/ cheat sheet and the colour-blind palette all work. It found two palette bugs, both fixed:
+     - The overview strip is drawn on a canvas that redrew on theme changes but not palette changes. It now redraws on both.
+     - Moved blocks (dark yellow) were hard to tell from "changed" (orange). In this palette they're now bluish green (Okabe-Ito); green is safe here because no red remains.
+4. **Release:**
+   - `.goreleaser.yaml` builds the command-line tool, CGO off, for linux/darwin/windows × amd64/arm64 (checked here with `make dist-cli`), into a draft release with checksums.
+   - `.github/workflows/release.yml` (on `v*` tags) builds the **desktop app** on each OS's runner with Wails v2.12.0 and attaches it: a macOS universal `.app` (signed with `codesign`, notarized with `notarytool` and stapled when the `MACOS_*`/`APPLE_*` secrets are set), a Windows NSIS installer, and a Linux tar.gz (Ubuntu 22.04, WebKitGTK 4.0).
+   - `make release-check` runs `goreleaser check` and a snapshot build. GoReleaser isn't installed here (and needs a newer Go than 1.24), so the config is checked as YAML only.
+5. **Docs:**
+   - `docs/USER_GUIDE.md` covers every feature, settings, data locations and the command line.
+   - `docs/SHORTCUTS.md` is **generated from the keymap**; `test/docs.test.ts` fails if it drifts (`UPDATE_DOCS=1` regenerates it).
+   - In the app: ⌘/ or the **?** button shows the cheat sheet with the shortcuts in effect.
+
 ## Phase 11: Options Maybe later
 
 - Export a diff report (HTML, unified diff, patch), for both text and folder compares.
@@ -721,7 +756,7 @@ These are the features that make the tool smart, so budget extra time for them.
 | M2 | Phase 4 | Align With and Isolate working |
 | M3 | Phases 5–6 + minimal Phase 8 | Folder compare, sync, and sessions (5–6 done 2026-11-29; Phase 8 done 2026-11-30) |
 | M4 | Phase 7 + rest of Phase 8 | Rules, unimportant differences, and full sessions (done 2026-11-30, pending the in-app check of Phase 8) |
-| M5 | Phases 9–10 | Extras and release |
+| M5 | Phases 9–10 | Extras and release (implemented and checked in the app 2026-11-30; first release pending a tag) |
 
 ## Risks
 

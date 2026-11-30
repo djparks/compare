@@ -1062,7 +1062,7 @@
     <LineDetails left={details?.left ?? null} right={details?.right ?? null} leftNum={details?.ln ?? 0} rightNum={details?.rn ?? 0} {tabWidth} />
   {/if}
 
-  <footer class="status">
+  <footer class="status" role="status" aria-live="polite">
     {#if consSummary.pending}
       <span class="pending">{consSummary.pending}</span>
     {:else}

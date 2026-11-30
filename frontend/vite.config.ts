@@ -8,6 +8,6 @@ export default defineConfig({
     emptyOutDir: true, // public/.gitkeep is copied back in, keeping dist in git
   },
   test: {
-    include: ["test/**/*.test.ts"],
+    include: ["test/**/*.test.ts"], // e2e/ runs under Playwright
   },
 });

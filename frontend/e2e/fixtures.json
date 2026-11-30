@@ -1,0 +1,1002 @@
+{
+  "Classify": {
+    "/e2e/L|/e2e/R": "folder",
+    "/e2e/left.csv|/e2e/right.csv": "table",
+    "/e2e/left.go|/e2e/right.go": "text"
+  },
+  "CompareTable": {
+    "left": {
+      "path": "/e2e/left.csv",
+      "name": "left.csv",
+      "size": 0,
+      "modTime": "",
+      "binary": false,
+      "encoding": "",
+      "bom": false,
+      "lineEnding": "",
+      "mixedLineEndings": false,
+      "lines": 3
+    },
+    "right": {
+      "path": "/e2e/right.csv",
+      "name": "right.csv",
+      "size": 0,
+      "modTime": "",
+      "binary": false,
+      "encoding": "",
+      "bom": false,
+      "lineEnding": "",
+      "mixedLineEndings": false,
+      "lines": 3
+    },
+    "leftData": {
+      "header": [
+        "id",
+        "name",
+        "qty"
+      ],
+      "rows": [
+        [
+          "1",
+          "apple",
+          "3"
+        ],
+        [
+          "2",
+          "pear",
+          "5"
+        ],
+        [
+          "3",
+          "plum",
+          "1"
+        ]
+      ],
+      "delimiter": ","
+    },
+    "rightData": {
+      "header": [
+        "id",
+        "name",
+        "qty"
+      ],
+      "rows": [
+        [
+          "3",
+          "plum",
+          "1"
+        ],
+        [
+          "1",
+          "apple",
+          "4"
+        ],
+        [
+          "4",
+          "kiwi",
+          "9"
+        ]
+      ],
+      "delimiter": ","
+    },
+    "result": {
+      "columns": [
+        {
+          "name": "id",
+          "left": 0,
+          "right": 0
+        },
+        {
+          "name": "name",
+          "left": 1,
+          "right": 1
+        },
+        {
+          "name": "qty",
+          "left": 2,
+          "right": 2
+        }
+      ],
+      "rows": [
+        {
+          "kind": 2,
+          "left": 0,
+          "right": -1
+        },
+        {
+          "kind": 2,
+          "left": 1,
+          "right": -1
+        },
+        {
+          "kind": 0,
+          "left": 2,
+          "right": 0
+        },
+        {
+          "kind": 3,
+          "left": -1,
+          "right": 1
+        },
+        {
+          "kind": 3,
+          "left": -1,
+          "right": 2
+        }
+      ],
+      "duplicateKeys": 0
+    },
+    "options": {
+      "delimiter": "",
+      "header": true,
+      "keys": [],
+      "ignoreCase": false,
+      "trimSpace": false
+    },
+    "filter": "",
+    "millis": 0
+  },
+  "CompareTable:keyed": {
+    "left": {
+      "path": "/e2e/left.csv",
+      "name": "left.csv",
+      "size": 0,
+      "modTime": "",
+      "binary": false,
+      "encoding": "",
+      "bom": false,
+      "lineEnding": "",
+      "mixedLineEndings": false,
+      "lines": 3
+    },
+    "right": {
+      "path": "/e2e/right.csv",
+      "name": "right.csv",
+      "size": 0,
+      "modTime": "",
+      "binary": false,
+      "encoding": "",
+      "bom": false,
+      "lineEnding": "",
+      "mixedLineEndings": false,
+      "lines": 3
+    },
+    "leftData": {
+      "header": [
+        "id",
+        "name",
+        "qty"
+      ],
+      "rows": [
+        [
+          "1",
+          "apple",
+          "3"
+        ],
+        [
+          "2",
+          "pear",
+          "5"
+        ],
+        [
+          "3",
+          "plum",
+          "1"
+        ]
+      ],
+      "delimiter": ","
+    },
+    "rightData": {
+      "header": [
+        "id",
+        "name",
+        "qty"
+      ],
+      "rows": [
+        [
+          "3",
+          "plum",
+          "1"
+        ],
+        [
+          "1",
+          "apple",
+          "4"
+        ],
+        [
+          "4",
+          "kiwi",
+          "9"
+        ]
+      ],
+      "delimiter": ","
+    },
+    "result": {
+      "columns": [
+        {
+          "name": "id",
+          "left": 0,
+          "right": 0
+        },
+        {
+          "name": "name",
+          "left": 1,
+          "right": 1
+        },
+        {
+          "name": "qty",
+          "left": 2,
+          "right": 2
+        }
+      ],
+      "rows": [
+        {
+          "kind": 1,
+          "left": 0,
+          "right": 1,
+          "diff": [
+            2
+          ]
+        },
+        {
+          "kind": 2,
+          "left": 1,
+          "right": -1
+        },
+        {
+          "kind": 0,
+          "left": 2,
+          "right": 0
+        },
+        {
+          "kind": 3,
+          "left": -1,
+          "right": 2
+        }
+      ],
+      "duplicateKeys": 0
+    },
+    "options": {
+      "delimiter": "",
+      "header": true,
+      "keys": [
+        0
+      ],
+      "ignoreCase": false,
+      "trimSpace": false
+    },
+    "filter": "",
+    "millis": 0
+  },
+  "CompareText": {
+    "id": 1,
+    "left": {
+      "path": "/e2e/left.go",
+      "name": "left.go",
+      "size": 136,
+      "modTime": "2026-01-02T03:04:05Z",
+      "binary": false,
+      "encoding": "UTF-8",
+      "bom": false,
+      "lineEnding": "LF",
+      "mixedLineEndings": false,
+      "lines": 8
+    },
+    "right": {
+      "path": "/e2e/right.go",
+      "name": "right.go",
+      "size": 167,
+      "modTime": "2026-01-02T03:04:05Z",
+      "binary": false,
+      "encoding": "UTF-8",
+      "bom": false,
+      "lineEnding": "LF",
+      "mixedLineEndings": false,
+      "lines": 9
+    },
+    "leftLines": [
+      "package shop",
+      "",
+      "// Total returns the price.",
+      "func Total(price, qty int) int {",
+      "\treturn price * qty",
+      "}",
+      "",
+      "func Tax(t int) int { return t / 10 }"
+    ],
+    "rightLines": [
+      "package shop",
+      "",
+      "// Total returns the cost.",
+      "func Total(price, quantity int) int {",
+      "\tlog.Println(\"total\")",
+      "\treturn price * quantity",
+      "}",
+      "",
+      "func Tax(t int) int { return t / 10 }"
+    ],
+    "rows": [
+      [
+        0,
+        1,
+        1,
+        0
+      ],
+      [
+        0,
+        2,
+        2,
+        0
+      ],
+      [
+        0,
+        3,
+        3,
+        1
+      ],
+      [
+        1,
+        4,
+        4,
+        0
+      ],
+      [
+        3,
+        0,
+        5,
+        0
+      ],
+      [
+        1,
+        5,
+        6,
+        0
+      ],
+      [
+        0,
+        6,
+        7,
+        0
+      ],
+      [
+        0,
+        7,
+        8,
+        0
+      ],
+      [
+        0,
+        8,
+        9,
+        0
+      ]
+    ],
+    "spans": [
+      {
+        "row": 2,
+        "left": [
+          [
+            21,
+            26
+          ]
+        ],
+        "right": [
+          [
+            21,
+            25
+          ]
+        ]
+      },
+      {
+        "row": 3,
+        "left": [
+          [
+            18,
+            21
+          ]
+        ],
+        "right": [
+          [
+            18,
+            26
+          ]
+        ]
+      },
+      {
+        "row": 5,
+        "left": [
+          [
+            16,
+            19
+          ]
+        ],
+        "right": [
+          [
+            16,
+            24
+          ]
+        ]
+      }
+    ],
+    "hunks": [
+      [
+        2,
+        6,
+        0
+      ]
+    ],
+    "identical": false,
+    "algorithm": "histogram",
+    "diffMillis": 0,
+    "leftDirty": false,
+    "rightDirty": false,
+    "constraints": {
+      "anchors": [],
+      "isolations": []
+    },
+    "moves": [],
+    "fileType": "Go",
+    "fileTypeChosen": false,
+    "tabWidth": 0,
+    "replacements": [],
+    "filter": "",
+    "minor": false,
+    "bookmarks": []
+  },
+  "DefaultFileTypes": [
+    {
+      "name": "Go",
+      "patterns": [
+        "*.go"
+      ],
+      "grammar": "go",
+      "commentsUnimportant": true,
+      "tabWidth": 0,
+      "encoding": "",
+      "compare": null
+    },
+    {
+      "name": "JavaScript/TypeScript",
+      "patterns": [
+        "*.js",
+        "*.mjs",
+        "*.cjs",
+        "*.jsx",
+        "*.ts",
+        "*.tsx",
+        "*.svelte",
+        "*.vue"
+      ],
+      "grammar": "c",
+      "commentsUnimportant": true,
+      "tabWidth": 0,
+      "encoding": "",
+      "compare": null
+    },
+    {
+      "name": "C/C++/Java/C#",
+      "patterns": [
+        "*.c",
+        "*.h",
+        "*.cc",
+        "*.cpp",
+        "*.hpp",
+        "*.java",
+        "*.cs",
+        "*.kt",
+        "*.swift",
+        "*.rs"
+      ],
+      "grammar": "c",
+      "commentsUnimportant": true,
+      "tabWidth": 0,
+      "encoding": "",
+      "compare": null
+    },
+    {
+      "name": "Python",
+      "patterns": [
+        "*.py",
+        "*.pyw",
+        "*.pyi"
+      ],
+      "grammar": "python",
+      "commentsUnimportant": true,
+      "tabWidth": 0,
+      "encoding": "",
+      "compare": null
+    },
+    {
+      "name": "Shell/YAML/TOML",
+      "patterns": [
+        "*.sh",
+        "*.bash",
+        "*.zsh",
+        "*.yaml",
+        "*.yml",
+        "*.toml",
+        "*.rb",
+        "*.pl",
+        "*.r",
+        "Makefile",
+        "*.mk",
+        "Dockerfile",
+        ".gitignore"
+      ],
+      "grammar": "hash",
+      "commentsUnimportant": true,
+      "tabWidth": 0,
+      "encoding": "",
+      "compare": null
+    },
+    {
+      "name": "SQL",
+      "patterns": [
+        "*.sql"
+      ],
+      "grammar": "sql",
+      "commentsUnimportant": true,
+      "tabWidth": 0,
+      "encoding": "",
+      "compare": null
+    },
+    {
+      "name": "CSS",
+      "patterns": [
+        "*.css",
+        "*.scss",
+        "*.less"
+      ],
+      "grammar": "css",
+      "commentsUnimportant": true,
+      "tabWidth": 0,
+      "encoding": "",
+      "compare": null
+    },
+    {
+      "name": "XML/HTML",
+      "patterns": [
+        "*.xml",
+        "*.html",
+        "*.htm",
+        "*.xhtml",
+        "*.svg",
+        "*.xsl",
+        "*.xsd",
+        "*.plist"
+      ],
+      "grammar": "xml",
+      "commentsUnimportant": true,
+      "tabWidth": 0,
+      "encoding": "",
+      "compare": null
+    },
+    {
+      "name": "JSON",
+      "patterns": [
+        "*.json",
+        "*.jsonc",
+        "*.geojson"
+      ],
+      "grammar": "json",
+      "commentsUnimportant": false,
+      "tabWidth": 0,
+      "encoding": "",
+      "compare": null
+    },
+    {
+      "name": "CSV",
+      "patterns": [
+        "*.csv",
+        "*.tsv"
+      ],
+      "grammar": "",
+      "commentsUnimportant": false,
+      "tabWidth": 0,
+      "encoding": "",
+      "compare": null
+    }
+  ],
+  "OpenFolder": {
+    "id": 2,
+    "filter": "",
+    "options": {
+      "method": "quick",
+      "timeTolerance": 2,
+      "ignoreHourOffsets": false,
+      "include": [],
+      "exclude": [
+        ".git",
+        ".DS_Store"
+      ],
+      "gitignore": false,
+      "symlinks": "follow",
+      "caseNames": "auto",
+      "flatten": false,
+      "align": []
+    }
+  },
+  "ScanFolder": {
+    "id": 2,
+    "left": "/e2e/L",
+    "right": "/e2e/R",
+    "rows": [
+      {
+        "key": "sub",
+        "name": "sub",
+        "depth": 0,
+        "end": 2,
+        "dir": true,
+        "status": "same",
+        "left": {
+          "path": "sub",
+          "name": "sub",
+          "size": 0,
+          "modTime": "2026-01-02T03:04:05Z",
+          "mode": 2147484141
+        },
+        "right": {
+          "path": "sub",
+          "name": "sub",
+          "size": 0,
+          "modTime": "2026-01-02T03:04:05Z",
+          "mode": 2147484141
+        },
+        "counts": {
+          "same": 1,
+          "unimportant": 0,
+          "different": 0,
+          "leftOnly": 0,
+          "rightOnly": 0,
+          "errors": 0,
+          "leftNewer": 0,
+          "rightNewer": 0
+        }
+      },
+      {
+        "key": "sub/c.txt",
+        "name": "c.txt",
+        "depth": 1,
+        "end": 2,
+        "dir": false,
+        "status": "same",
+        "left": {
+          "path": "sub/c.txt",
+          "name": "c.txt",
+          "size": 2,
+          "modTime": "2026-01-02T03:04:05Z",
+          "mode": 420
+        },
+        "right": {
+          "path": "sub/c.txt",
+          "name": "c.txt",
+          "size": 2,
+          "modTime": "2026-01-02T03:04:05Z",
+          "mode": 420
+        }
+      },
+      {
+        "key": "a.txt",
+        "name": "a.txt",
+        "depth": 0,
+        "end": 3,
+        "dir": false,
+        "status": "same",
+        "left": {
+          "path": "a.txt",
+          "name": "a.txt",
+          "size": 5,
+          "modTime": "2026-01-02T03:04:05Z",
+          "mode": 420
+        },
+        "right": {
+          "path": "a.txt",
+          "name": "a.txt",
+          "size": 5,
+          "modTime": "2026-01-02T03:04:05Z",
+          "mode": 420
+        }
+      },
+      {
+        "key": "b.txt",
+        "name": "b.txt",
+        "depth": 0,
+        "end": 4,
+        "dir": false,
+        "status": "different",
+        "left": {
+          "path": "b.txt",
+          "name": "b.txt",
+          "size": 5,
+          "modTime": "2026-01-02T03:04:05Z",
+          "mode": 420
+        },
+        "right": {
+          "path": "b.txt",
+          "name": "b.txt",
+          "size": 14,
+          "modTime": "2026-01-02T03:04:05Z",
+          "mode": 420
+        }
+      },
+      {
+        "key": "extra.txt",
+        "name": "extra.txt",
+        "depth": 0,
+        "end": 5,
+        "dir": false,
+        "status": "right-only",
+        "left": null,
+        "right": {
+          "path": "extra.txt",
+          "name": "extra.txt",
+          "size": 18,
+          "modTime": "2026-01-02T03:04:05Z",
+          "mode": 420
+        }
+      },
+      {
+        "key": "only.txt",
+        "name": "only.txt",
+        "depth": 0,
+        "end": 6,
+        "dir": false,
+        "status": "left-only",
+        "left": {
+          "path": "only.txt",
+          "name": "only.txt",
+          "size": 17,
+          "modTime": "2026-01-02T03:04:05Z",
+          "mode": 420
+        },
+        "right": null
+      }
+    ],
+    "status": "different",
+    "roots": [
+      "/e2e/L",
+      "/e2e/R"
+    ],
+    "readOnly": [
+      false,
+      false
+    ],
+    "totals": {
+      "same": 2,
+      "unimportant": 0,
+      "different": 1,
+      "leftOnly": 1,
+      "rightOnly": 1,
+      "errors": 0,
+      "leftNewer": 0,
+      "rightNewer": 0
+    },
+    "caseInsensitive": true,
+    "options": {
+      "method": "content",
+      "timeTolerance": 2,
+      "ignoreHourOffsets": false,
+      "include": [],
+      "exclude": [
+        ".git",
+        ".DS_Store"
+      ],
+      "gitignore": false,
+      "symlinks": "follow",
+      "caseNames": "auto",
+      "flatten": false,
+      "align": []
+    },
+    "millis": 0
+  },
+  "Settings": {
+    "version": 1,
+    "theme": "system",
+    "fontFamily": "",
+    "uiFontFamily": "",
+    "uiFontSize": 0,
+    "syntax": true,
+    "palette": "default",
+    "keymap": {
+      "preset": "default",
+      "custom": {}
+    },
+    "fontSize": 13,
+    "tabWidth": 4,
+    "compare": {
+      "ignoreCase": false,
+      "ignoreLeadingSpace": false,
+      "ignoreTrailingSpace": false,
+      "ignoreSpaceChange": false,
+      "ignoreAllSpace": false,
+      "ignoreBlankLines": false,
+      "ignoreLineEndings": false
+    },
+    "algorithm": "histogram",
+    "intraline": "word",
+    "fallbackEncoding": "Windows-1252",
+    "wordWrap": false,
+    "showWhitespace": false,
+    "lineDetails": true,
+    "contextLines": 3,
+    "fileTypes": [
+      {
+        "name": "Go",
+        "patterns": [
+          "*.go"
+        ],
+        "grammar": "go",
+        "commentsUnimportant": true,
+        "tabWidth": 0,
+        "encoding": "",
+        "compare": null
+      },
+      {
+        "name": "JavaScript/TypeScript",
+        "patterns": [
+          "*.js",
+          "*.mjs",
+          "*.cjs",
+          "*.jsx",
+          "*.ts",
+          "*.tsx",
+          "*.svelte",
+          "*.vue"
+        ],
+        "grammar": "c",
+        "commentsUnimportant": true,
+        "tabWidth": 0,
+        "encoding": "",
+        "compare": null
+      },
+      {
+        "name": "C/C++/Java/C#",
+        "patterns": [
+          "*.c",
+          "*.h",
+          "*.cc",
+          "*.cpp",
+          "*.hpp",
+          "*.java",
+          "*.cs",
+          "*.kt",
+          "*.swift",
+          "*.rs"
+        ],
+        "grammar": "c",
+        "commentsUnimportant": true,
+        "tabWidth": 0,
+        "encoding": "",
+        "compare": null
+      },
+      {
+        "name": "Python",
+        "patterns": [
+          "*.py",
+          "*.pyw",
+          "*.pyi"
+        ],
+        "grammar": "python",
+        "commentsUnimportant": true,
+        "tabWidth": 0,
+        "encoding": "",
+        "compare": null
+      },
+      {
+        "name": "Shell/YAML/TOML",
+        "patterns": [
+          "*.sh",
+          "*.bash",
+          "*.zsh",
+          "*.yaml",
+          "*.yml",
+          "*.toml",
+          "*.rb",
+          "*.pl",
+          "*.r",
+          "Makefile",
+          "*.mk",
+          "Dockerfile",
+          ".gitignore"
+        ],
+        "grammar": "hash",
+        "commentsUnimportant": true,
+        "tabWidth": 0,
+        "encoding": "",
+        "compare": null
+      },
+      {
+        "name": "SQL",
+        "patterns": [
+          "*.sql"
+        ],
+        "grammar": "sql",
+        "commentsUnimportant": true,
+        "tabWidth": 0,
+        "encoding": "",
+        "compare": null
+      },
+      {
+        "name": "CSS",
+        "patterns": [
+          "*.css",
+          "*.scss",
+          "*.less"
+        ],
+        "grammar": "css",
+        "commentsUnimportant": true,
+        "tabWidth": 0,
+        "encoding": "",
+        "compare": null
+      },
+      {
+        "name": "XML/HTML",
+        "patterns": [
+          "*.xml",
+          "*.html",
+          "*.htm",
+          "*.xhtml",
+          "*.svg",
+          "*.xsl",
+          "*.xsd",
+          "*.plist"
+        ],
+        "grammar": "xml",
+        "commentsUnimportant": true,
+        "tabWidth": 0,
+        "encoding": "",
+        "compare": null
+      },
+      {
+        "name": "JSON",
+        "patterns": [
+          "*.json",
+          "*.jsonc",
+          "*.geojson"
+        ],
+        "grammar": "json",
+        "commentsUnimportant": false,
+        "tabWidth": 0,
+        "encoding": "",
+        "compare": null
+      },
+      {
+        "name": "CSV",
+        "patterns": [
+          "*.csv",
+          "*.tsv"
+        ],
+        "grammar": "",
+        "commentsUnimportant": false,
+        "tabWidth": 0,
+        "encoding": "",
+        "compare": null
+      }
+    ],
+    "ignorePatterns": [],
+    "detectMoves": true,
+    "converters": [],
+    "folder": {
+      "method": "quick",
+      "timeTolerance": 2,
+      "ignoreHourOffsets": false,
+      "include": [],
+      "exclude": [
+        ".git",
+        ".DS_Store"
+      ],
+      "gitignore": false,
+      "symlinks": "follow",
+      "caseNames": "auto",
+      "flatten": false,
+      "align": []
+    },
+    "sync": {
+      "mode": "update-right",
+      "copyEmptyFolders": false,
+      "trash": true,
+      "preserveTimes": true,
+      "preservePerms": false
+    }
+  }
+}

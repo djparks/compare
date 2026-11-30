@@ -64,7 +64,7 @@
     if (box) ro.observe(box);
     const mq = window.matchMedia("(prefers-color-scheme: dark)");
     const theme = new MutationObserver(() => draw());
-    theme.observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
+    theme.observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme", "data-palette"] });
     mq.addEventListener("change", draw);
     return () => {
       ro.disconnect();

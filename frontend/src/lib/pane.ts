@@ -28,6 +28,7 @@ import {
   lineNumbers,
 } from "@codemirror/view";
 import { findNext, findPrevious, gotoLine, openSearchPanel, search } from "@codemirror/search";
+import { KIND_SYMBOL, type ChangeKind } from "./align";
 import type { Side } from "./edits";
 import type { LangKey } from "./languages";
 import { syntaxExtension } from "./syntax";
@@ -123,6 +124,39 @@ const bookmarkGutter = gutter({
   markers: (v) => v.state.field(bookmarkField),
 });
 
+/** The change-kind gutter (a symbol per changed line; see align.changeKinds). */
+class KindMarker extends GutterMarker {
+  constructor(readonly kind: ChangeKind) {
+    super();
+  }
+  eq(o: KindMarker): boolean {
+    return o.kind === this.kind;
+  }
+  toDOM(): Node {
+    const el = document.createElement("span");
+    el.className = "k-" + this.kind;
+    el.textContent = KIND_SYMBOL[this.kind];
+    el.setAttribute("aria-label", this.kind);
+    return el;
+  }
+}
+const kindMarkers = Object.fromEntries(
+  (Object.keys(KIND_SYMBOL) as ChangeKind[]).map((k) => [k, new KindMarker(k)]),
+) as Record<ChangeKind, KindMarker>;
+const setKinds = StateEffect.define<RangeSet<GutterMarker>>();
+const kindField = StateField.define<RangeSet<GutterMarker>>({
+  create: () => RangeSet.empty,
+  update(value, tr) {
+    value = value.map(tr.changes);
+    for (const e of tr.effects) if (e.is(setKinds)) value = e.value;
+    return value;
+  },
+});
+const kindGutter = gutter({
+  class: "cm-kind-gutter",
+  markers: (v) => v.state.field(kindField),
+});
+
 const constraintGutter = gutter({
   class: "cm-constraint-gutter",
   markers: (v) => v.state.field(markerField),
@@ -178,8 +212,10 @@ export class Pane {
       markerField,
       bookmarkField,
       bookmarkGutter,
+      kindField,
       constraintGutter,
       lineNumbers(),
+      kindGutter,
       history(),
       drawSelection(),
       highlightActiveLine(),
@@ -204,11 +240,25 @@ export class Pane {
       }),
       EditorView.domEventHandlers({
         contextmenu: (e, view) => {
+          // From the keyboard (Menu key), open it at the cursor.
+          if (e.button !== 2) {
+            e.preventDefault();
+            this.menuAtCursor();
+            return true;
+          }
           const pos = view.posAtCoords({ x: e.clientX, y: e.clientY });
           if (pos === null) return false;
           e.preventDefault();
           this.events.contextMenu(side, e, pos);
           return true;
+        },
+        keydown: (e) => {
+          if (e.key === "ContextMenu" || (e.shiftKey && e.key === "F10")) {
+            e.preventDefault();
+            this.menuAtCursor();
+            return true;
+          }
+          return false;
         },
       }),
     ];
@@ -238,6 +288,14 @@ export class Pane {
       sc.scrollTop = Math.max(0, top - sc.clientHeight / 3);
     }
     return true;
+  }
+
+  /** Opens the context menu at the cursor (keyboard access). */
+  private menuAtCursor() {
+    const head = this.view.state.selection.main.head;
+    const c = this.view.coordsAtPos(head) ?? this.view.contentDOM.getBoundingClientRect();
+    const e = new MouseEvent("contextmenu", { clientX: c.left, clientY: c.bottom, button: 2 });
+    this.events.contextMenu(this.side, e, head);
   }
 
   /** Replaces the document (a load or reload): a fresh undo history. */
@@ -319,6 +377,16 @@ export class Pane {
   toggleBookmark(line: number) {
     const marks = this.bookmarks();
     this.setBookmarks(marks.includes(line) ? marks.filter((n) => n !== line) : [...marks, line]);
+  }
+
+  /** Shows the change-kind gutter: 1-based line → kind. */
+  setChangeKinds(kinds: Map<number, ChangeKind>) {
+    const doc = this.view.state.doc;
+    const ranges = [...kinds]
+      .filter(([n]) => n >= 1 && n <= doc.lines)
+      .sort((a, b) => a[0] - b[0])
+      .map(([n, k]) => kindMarkers[k].range(doc.line(n).from));
+    this.view.dispatch({ effects: setKinds.of(RangeSet.of(ranges)) });
   }
 
   setRowDecorations(set: DecorationSet) {

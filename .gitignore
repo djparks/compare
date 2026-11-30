@@ -102,3 +102,6 @@ frontend/dist/*
 frontend/wailsjs/
 frontend/package.json.md5
 cmd/gocompare/build/bin/
+# Playwright output (make e2e).
+frontend/test-results/
+frontend/playwright-report/

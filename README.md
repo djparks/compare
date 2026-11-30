@@ -7,10 +7,21 @@ fix up how lines are matched. It also compares folder trees, copies and
 deletes between them, and syncs them (with a preview of every change).
 Comparisons are saved as sessions: automatically per pair, or by name.
 
-The project is at **Phase 8**: a desktop app (Wails + Svelte + CodeMirror)
-with tabs, a home screen, drag and drop, a side-by-side text view, a folder
-compare view and folder sync, plus the `gocompare diff` and
-`gocompare folders` command lines. See [Plan.md](Plan.md) for the roadmap.
+The project has reached **Phase 10** (polish and release): a desktop app
+(Wails + Svelte + CodeMirror) for text, folder, table and archive
+comparisons with folder sync and sessions, plus the `gocompare diff`,
+`gocompare folders` and `gocompare sessions` command lines.
+
+- **[User guide](docs/USER_GUIDE.md)** and **[keyboard shortcuts](docs/SHORTCUTS.md)**
+- [Plan.md](Plan.md): the roadmap and each phase's status
+
+## Releases
+
+Push a tag like `v1.0.0`: GoReleaser publishes the command-line tool for
+Linux, macOS and Windows, and the release workflow adds the desktop app
+(macOS `.app`, signed and notarized when the signing secrets are set; a
+Windows installer; Linux). `make dist-cli` builds the command-line binaries
+locally; `make release-check` dry-runs GoReleaser.
 
 ## Requirements
 

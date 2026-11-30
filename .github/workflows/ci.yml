@@ -58,6 +58,27 @@ jobs:
       - name: build
         run: npm run build
 
+  # UI smoke tests: Playwright drives the built frontend in Chrome (already
+  # on GitHub's Ubuntu runners), against answers recorded from the Go
+  # backend (frontend/e2e/fixtures.json; the Go tests check it's current).
+  e2e:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: npm ci
+        env:
+          PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: "1"
+      - run: npm run build
+      - run: npm run e2e
+
   # Builds the real desktop binary (Wails build tags, frontend embedded) so a
   # broken GUI build is caught. Running it needs a display, so tests stay in
   # the jobs above.

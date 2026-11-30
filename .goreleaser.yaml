@@ -1,0 +1,53 @@
+# GoReleaser builds and publishes the command-line tool (gocompare diff,
+# folders, sessions) for every platform. The desktop app needs cgo and each
+# platform's web view, so it's built on native runners by
+# .github/workflows/release.yml and attached to the same release.
+#
+# Check locally:  goreleaser check
+# Dry run:        goreleaser release --snapshot --clean   (writes dist/)
+version: 2
+
+project_name: gocompare
+
+before:
+  hooks:
+    - go mod verify
+
+builds:
+  - id: cli
+    main: ./cmd/gocompare
+    binary: gocompare
+    env:
+      - CGO_ENABLED=0
+    goos: [linux, darwin, windows]
+    goarch: [amd64, arm64]
+    flags: [-trimpath]
+    ldflags:
+      - -s -w -X main.version={{ .Version }}
+
+archives:
+  - id: cli
+    ids: [cli]
+    name_template: "gocompare-cli_{{ .Version }}_{{ .Os }}_{{ .Arch }}"
+    formats: [tar.gz]
+    format_overrides:
+      - goos: windows
+        formats: [zip]
+    files:
+      - README.md
+      - docs/USER_GUIDE.md
+      - docs/SHORTCUTS.md
+
+checksum:
+  name_template: "checksums.txt"
+
+changelog:
+  use: git
+  sort: asc
+  filters:
+    exclude:
+      - "^Merge"
+
+release:
+  draft: true # the GUI jobs add their files; publish by hand after checking
+  prerelease: auto

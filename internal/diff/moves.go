@@ -1,6 +1,7 @@
 package diff
 
 import (
+	"slices"
 	"sort"
 	"unicode"
 	"unicode/utf8"
@@ -159,8 +160,9 @@ const maxPairCells = 250 * 250
 const maxSimBytes = 400
 
 // bigrams returns the character bigrams of a line (leading and trailing
-// space removed, letters lowercased), for Dice similarity.
-func bigrams(s string) map[[2]rune]int {
+// space removed, letters lowercased) for Dice similarity, packed into
+// uint64s and sorted, so two lines intersect in one linear merge.
+func bigrams(s string) []uint64 {
 	start, end := 0, len(s)
 	for start < end {
 		r, n := utf8.DecodeRuneInString(s[start:])
@@ -180,27 +182,20 @@ func bigrams(s string) map[[2]rune]int {
 	if len(s) > maxSimBytes {
 		s = s[:maxSimBytes]
 	}
-	m := map[[2]rune]int{}
+	out := make([]uint64, 0, len(s))
 	var prev rune = -1
 	for _, r := range s {
 		r = unicode.ToLower(r)
 		if prev >= 0 {
-			m[[2]rune{prev, r}]++
+			out = append(out, uint64(uint32(prev))<<32|uint64(uint32(r)))
 		}
 		prev = r
 	}
-	if prev >= 0 && len(m) == 0 {
-		m[[2]rune{prev, -1}] = 1 // a one-character line
+	if prev >= 0 && len(out) == 0 {
+		out = append(out, uint64(uint32(prev))<<32|0xffffffff) // a one-character line
 	}
-	return m
-}
-
-func total(m map[[2]rune]int) int {
-	n := 0
-	for _, c := range m {
-		n += c
-	}
-	return n
+	slices.Sort(out)
+	return out
 }
 
 // Similarity scores two lines from 0 (nothing in common) to 1 (the same,
@@ -209,19 +204,25 @@ func Similarity(a, b string) float64 {
 	return dice(bigrams(a), bigrams(b))
 }
 
-func dice(x, y map[[2]rune]int) float64 {
-	tx, ty := total(x), total(y)
-	if tx+ty == 0 {
+// dice is 2·|x∩y| / (|x|+|y|) over two sorted multisets.
+func dice(x, y []uint64) float64 {
+	if len(x)+len(y) == 0 {
 		return 1
 	}
-	if len(x) > len(y) {
-		x, y = y, x
-	}
 	common := 0
-	for k, c := range x {
-		common += min(c, y[k])
+	for i, j := 0, 0; i < len(x) && j < len(y); {
+		switch {
+		case x[i] == y[j]:
+			common++
+			i++
+			j++
+		case x[i] < y[j]:
+			i++
+		default:
+			j++
+		}
 	}
-	return 2 * float64(common) / float64(tx+ty)
+	return 2 * float64(common) / float64(len(x)+len(y))
 }
 
 // pairSimilar pairs the deleted and inserted lines of a change run that
@@ -248,11 +249,11 @@ func pairSimilar(dels, ins []runLine, left, right []string) [][2]int {
 	if n*m > maxPairCells || (n == 1 && m == 1) {
 		return pairInOrder(dels, ins)
 	}
-	bl := make([]map[[2]rune]int, n)
+	bl := make([][]uint64, n)
 	for x, i := range di {
 		bl[x] = bigrams(left[dels[i].line])
 	}
-	br := make([]map[[2]rune]int, m)
+	br := make([][]uint64, m)
 	for y, j := range ij {
 		br[y] = bigrams(right[ins[j].line])
 	}

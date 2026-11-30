@@ -610,6 +610,13 @@ func (r *Result) compareContent(ctx context.Context, c *Entry) {
 	}
 }
 
+// bufPool holds the buffer pairs sameBytes reads into: one pair per
+// worker in use, not two fresh buffers per file pair.
+var bufPool = sync.Pool{New: func() any {
+	const chunk = 128 << 10
+	return &[2][]byte{make([]byte, chunk), make([]byte, chunk)}
+}}
+
 // sameBytes compares two files of the same size.
 func sameBytes(ctx context.Context, a, b string) (bool, error) {
 	fa, err := os.Open(a)
@@ -622,8 +629,9 @@ func sameBytes(ctx context.Context, a, b string) (bool, error) {
 		return false, err
 	}
 	defer fb.Close()
-	const chunk = 256 << 10
-	ba, bb := make([]byte, chunk), make([]byte, chunk)
+	bufs := bufPool.Get().(*[2][]byte)
+	defer bufPool.Put(bufs)
+	ba, bb := bufs[0], bufs[1]
 	for {
 		if err := ctx.Err(); err != nil {
 			return false, err

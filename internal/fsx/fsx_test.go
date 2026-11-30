@@ -3,6 +3,7 @@ package fsx
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -603,5 +604,29 @@ func TestXDGTrash(t *testing.T) {
 	info, _ := os.ReadFile(filepath.Join(trashDir, "info", "a file.txt.trashinfo"))
 	if !strings.Contains(string(info), "Path="+filepath.ToSlash(dir)) || !strings.Contains(string(info), "a%20file.txt") {
 		t.Errorf("trashinfo:\n%s", info)
+	}
+}
+
+// BenchmarkCompareTree: 20k files in 200 folders, content compare.
+func BenchmarkCompareTree(b *testing.B) {
+	dir := b.TempDir()
+	left, right := filepath.Join(dir, "L"), filepath.Join(dir, "R")
+	for i := 0; i < 20_000; i++ {
+		rel := filepath.Join(fmt.Sprintf("d%03d", i%200), fmt.Sprintf("f%05d.txt", i))
+		body := []byte(strings.Repeat(fmt.Sprintf("line %d\n", i), 20))
+		for _, root := range []string{left, right} {
+			p := filepath.Join(root, rel)
+			os.MkdirAll(filepath.Dir(p), 0o755)
+			if root == right && i%50 == 0 {
+				body = append([]byte("changed\n"), body...)
+			}
+			os.WriteFile(p, body, 0o644)
+		}
+	}
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		if _, err := Compare(context.Background(), left, right, Options{Method: Content, CaseNames: "off"}, nil); err != nil {
+			b.Fatal(err)
+		}
 	}
 }

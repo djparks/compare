@@ -9,6 +9,8 @@ export function applyAppearance(s: Settings): void {
   const root = document.documentElement;
   if (s.theme === "system") delete root.dataset.theme;
   else root.dataset.theme = s.theme;
+  if (s.palette === "colorblind") root.dataset.palette = "colorblind";
+  else delete root.dataset.palette;
   root.style.setProperty("--code-font", s.fontFamily.trim() || MONO);
   root.style.setProperty("--code-size", `${s.fontSize}px`);
   root.style.setProperty("--line-h", `${lineHeightFor(s.fontSize)}px`);

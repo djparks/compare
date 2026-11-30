@@ -1,7 +1,7 @@
 <script lang="ts">
   // A folder comparison: both trees side by side, with filters, file
   // operations and Align With.
-  import { onDestroy, onMount } from "svelte";
+  import { onDestroy, onMount, tick } from "svelte";
   import { showEnd } from "../lib/actions";
   import { api } from "../lib/api";
   import { dropZone } from "../lib/drop";
@@ -304,6 +304,13 @@
           pending = null;
         }
         break;
+      case "ContextMenu":
+      case "F10":
+        if (e.key === "ContextMenu" || e.shiftKey) {
+          e.preventDefault();
+          void menuAtCursor();
+        }
+        break;
     }
   }
 
@@ -349,6 +356,16 @@
       select(pos);
       listEl?.focus();
     }
+  }
+
+  /** Opens the context menu for the cursor row (keyboard access). */
+  async function menuAtCursor() {
+    if (cursor < 0) select(0);
+    await tick();
+    const el = listEl?.querySelector<HTMLElement>(`.row.cursor .cells.${side}`);
+    const rect = el?.getBoundingClientRect();
+    if (!rect) return;
+    openMenu(new MouseEvent("contextmenu", { clientX: rect.left + 24, clientY: rect.bottom }), cursor, side);
   }
 
   // --- operations ---------------------------------------------------------
@@ -676,7 +693,7 @@
     </div>
   {/if}
 
-  <footer class="status">
+  <footer class="status" role="status" aria-live="polite">
     {#if pending}
       <span class="pending">Right-click an item on the {other(pending.side)} to align with “{pending.name}” (Esc cancels)</span>
     {:else if view}

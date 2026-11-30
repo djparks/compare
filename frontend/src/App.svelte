@@ -8,6 +8,7 @@
   import FolderCompare from "./components/FolderCompare.svelte";
   import FolderSync from "./components/FolderSync.svelte";
   import TableCompare from "./components/TableCompare.svelte";
+  import ShortcutsDialog from "./components/ShortcutsDialog.svelte";
   import Home from "./components/Home.svelte";
   import SettingsDialog from "./components/SettingsDialog.svelte";
   import TabBar from "./components/TabBar.svelte";
@@ -85,6 +86,9 @@
       case "settings":
         app.settingsOpen = true;
         break;
+      case "help.shortcuts":
+        app.shortcutsOpen = true;
+        break;
       default:
         handled = app.runCommand(cmd);
     }
@@ -123,6 +127,9 @@
 
 {#if app.settingsOpen && app.settings}
   <SettingsDialog />
+{/if}
+{#if app.shortcutsOpen}
+  <ShortcutsDialog onclose={() => (app.shortcutsOpen = false)} />
 {/if}
 {#if app.question}
   {#key app.question}

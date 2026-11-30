@@ -4,7 +4,7 @@
 // owns the data flow (loading, re-diffing, saving); this owns the editors.
 
 import { ConstraintModel, type Range } from "./constraints";
-import { layoutDecorations, RowHeights, rowDecorations, sideLayout, type SideLayout } from "./align";
+import { changeKinds, layoutDecorations, RowHeights, rowDecorations, sideLayout, type SideLayout } from "./align";
 import { copyAll, copyAllRows, copyRows, lineCount, minimalChange, other, type Side } from "./edits";
 import { countedHunks, hiddenRows, hunkAt, type ViewFilter } from "./filter";
 import { docTop, PaneGeometry } from "./geometry";
@@ -276,6 +276,7 @@ export class TextPanes {
     for (const s of SIDES) {
       const p = this.pane(s);
       p.setRowDecorations(rowDecorations(p.view.state.doc, this.rows, this.spans, s, this.filter.minor));
+      p.setChangeKinds(changeKinds(this.rows, s, this.filter.minor));
     }
   }
 

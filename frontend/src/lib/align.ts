@@ -237,3 +237,37 @@ export function layoutDecorations(
 
 /** Line height in px for a font size; must match --line-h in CSS. */
 export const lineHeightFor = (fontSize: number) => Math.round(fontSize * 1.5);
+
+/** A line's kind of change, as the change-kind gutter shows it. */
+export type ChangeKind = "changed" | "removed" | "added" | "moved" | "minor";
+
+export const KIND_SYMBOL: Record<ChangeKind, string> = {
+  changed: "~",
+  removed: "−",
+  added: "+",
+  moved: "↕",
+  minor: "≈",
+};
+
+/**
+ * Each changed line's kind on one side (1-based line → kind), for the gutter
+ * that marks changes without relying on colour. With minor off, ignored
+ * differences are "minor".
+ */
+export function changeKinds(rows: Row[], side: Side, minor = false): Map<number, ChangeKind> {
+  const out = new Map<number, ChangeKind>();
+  for (const r of rows) {
+    const num = r[side];
+    if (!num) continue;
+    const unimportant = (r[3] & FLAG_UNIMPORTANT) !== 0;
+    if (r[0] === KIND.SAME && !unimportant) continue;
+    let k: ChangeKind;
+    if (unimportant && !minor) k = "minor";
+    else if (r[3] & FLAG_MOVED) k = "moved";
+    else if (r[0] === KIND.LEFT_ONLY) k = "removed";
+    else if (r[0] === KIND.RIGHT_ONLY) k = "added";
+    else k = "changed";
+    out.set(num, k);
+  }
+  return out;
+}
