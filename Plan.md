@@ -646,7 +646,19 @@ These are the features that make the tool smart, so budget extra time for them.
 - **Table compare** for CSV/TSV with key columns, so rows are matched by key instead of position. *(new)*
 - Themes (dark and light), configurable fonts, and keyboard shortcut mapping (with a BC-compatible preset).
 
-**Status (2026-11-30): all five implemented and tested (Go and frontend), and the frontend builds. Not yet checked in the running app: `wails dev` exited after the Go changes again.**
+**Status (2026-11-30): all five implemented and tested, and checked in the running app by Claude (Chrome against `wails dev`). Syntax colors still need one look after a dev-server restart (see below). Waiting for the user's review.**
+- **Verified in the running app by Claude:**
+  - **Table compare:** two CSVs open as a table. Columns are matched by name, and an extra `origin` column is shown (italic where it's missing).
+    - Choosing `id` as the key pairs reordered rows correctly: a changed qty, a case change, kiwi right-only, fig left-only.
+    - Ignore case removes the case difference.
+  - **Archive compare:** `tree` against `tree.zip` shows the "archive" badge and the right statuses, and Copy → is disabled with the read-only reason. Double-click opens the file from the extracted copy.
+  - **Keys:** F8, ⌘F (find panel with replace, 6 matches), ⌘F2 (bookmark, still there after closing and reopening the tab), ⌘, (Settings).
+  - **Beyond Compare preset:** no clashes, ⌘N goes to the next difference, and tooltips follow (⌘R). The user's preset was put back afterwards.
+- **Bug found and fixed:** **syntax highlighting showed nothing.**
+  - CodeMirror logged "plugin crashed: tags is not iterable". npm had installed **three copies of `@lezer/common`** (nested under commands, language and highlight, because `package.json`'s `overrides` pins it), and node props are numbered per copy, so the highlighter read the wrong prop.
+  - Fix: `@lezer/common` 1.5.5 is now a direct dependency (one shared copy, after `npm dedupe`).
+  - A new test (`test/syntax.test.ts`) runs real highlighting end to end; it reproduced the crash before the fix.
+  - The running dev server still served its old pre-bundled copies, so the Vite cache (`node_modules/.vite`) was cleared; the next `make gui-dev` re-bundles.
 - **New packages** (pinned exactly, each released more than two weeks earlier): `@codemirror/search` 6.7.2 and `@codemirror/legacy-modes` 6.5.5. `@codemirror/language` 6.13.1 and `@lezer/highlight` 1.2.5 were already installed and are now direct dependencies. npm needs `--cache $TMPDIR/npmcache` in the sandbox.
 - **Syntax highlighting:** CodeMirror's stream-parser modes, about 30 languages picked by file name (`lib/languages.ts`, tested).
   - Colors come from CSS classes (`tok-*`) with light and dark values. They're muted so diff colors stay readable, and unimportant rows stay grey.
