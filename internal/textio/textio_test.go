@@ -230,3 +230,35 @@ func TestParseEncoding(t *testing.T) {
 		t.Error("ParseEncoding(EBCDIC) succeeded")
 	}
 }
+
+func TestForceEncoding(t *testing.T) {
+	// "café" in Windows-1252 is valid Latin text but not UTF-8.
+	data := []byte("caf\xe9\n")
+	tests := []struct {
+		enc  Encoding
+		want string
+	}{
+		{Windows1252, "café"},
+		{Latin1, "café"},
+		{UTF8, "caf�"}, // invalid bytes become U+FFFD, so saving is honest
+	}
+	for _, tt := range tests {
+		f, err := Decode(data, Options{Force: true, Encoding: tt.enc})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if f.Encoding != tt.enc || f.Binary || len(f.Lines) != 1 || f.Lines[0] != tt.want {
+			t.Errorf("force %v: %+v", tt.enc, f)
+		}
+	}
+	// A matching BOM is stripped and remembered.
+	f, err := Decode([]byte("\xff\xfeh\x00i\x00"), Options{Force: true, Encoding: UTF16LE})
+	if err != nil || !f.BOM || f.Lines[0] != "hi" {
+		t.Errorf("UTF-16LE with BOM: %+v, %v", f, err)
+	}
+	// Forcing text on binary-looking data decodes it anyway.
+	f, err = Decode([]byte("a\x00b"), Options{Force: true, Encoding: UTF8})
+	if err != nil || f.Binary || f.Lines[0] != "a\x00b" {
+		t.Errorf("forced binary: %+v, %v", f, err)
+	}
+}

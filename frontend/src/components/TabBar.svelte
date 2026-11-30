@@ -3,7 +3,7 @@
   import { tabTitle } from "../lib/tabs";
 
   function onAux(e: MouseEvent, id: number) {
-    if (e.button === 1) app.close(id); // middle-click closes
+    if (e.button === 1) void app.requestClose(id); // middle-click closes
   }
 </script>
 
@@ -19,10 +19,10 @@
           title={tab.kind === "home" ? "Home" : `${tab.left}\n${tab.right}`}
           onclick={() => app.activate(tab.id)}
         >
-          {#if tab.kind === "home"}⌂ {:else if tab.kind === "folder"}📁 {/if}{tabTitle(tab)}
+          {#if tab.kind === "home"}⌂ {:else if tab.kind === "folder"}📁 {/if}{tabTitle(tab)}{#if app.dirty[tab.id]}<span class="dot" title="Unsaved changes"> ●</span>{/if}
         </button>
         {#if tab.kind !== "home"}
-          <button class="close icon" aria-label="Close {tabTitle(tab)}" onclick={() => app.close(tab.id)}>×</button>
+          <button class="close icon" aria-label="Close {tabTitle(tab)}" onclick={() => app.requestClose(tab.id)}>×</button>
         {/if}
       </div>
     {/each}
@@ -70,6 +70,9 @@
   }
   .label:hover {
     background: transparent;
+  }
+  .dot {
+    color: var(--accent);
   }
   .close {
     margin-right: 4px;

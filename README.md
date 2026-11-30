@@ -96,7 +96,14 @@ In the app:
 | Compare | Home: type or browse two paths (or drop them), then **Compare**. Drop two items anywhere to compare them. |
 | Replace one side | Drop a file onto that pane, or edit its path and press Enter |
 | Next / previous difference | F8 / F7, or Alt+↓ / Alt+↑ |
-| Reload both files | F5 or ⌘R |
+| First / last difference | Shift+F7 / Shift+F8 (or ⤒ / ⤓) |
+| Edit | Type in either pane; ⌘Z / ⇧⌘Z undo and redo per side. The comparison updates as you type. |
+| Copy a difference to the other side | ▶ / ◀ in the centre strip, ⌘⌥→ / ⌘⌥← for the one under the cursor, or right-click (also Copy Line, Copy All) |
+| Save | ⌘S saves both edited sides; ⇧⌘S is Save As for the focused side. Encoding and line endings are kept unless you change them in the info bar. |
+| Show All / Diffs / Same / Context, Minor | Toolbar filters (Minor counts ignored differences as differences) |
+| Wrap, show whitespace, line details | Toolbar toggles (saved in settings) |
+| Read-only side | 🔒 next to the path |
+| Reload both files | F5 or ⌘R (asks first if there are unsaved edits) |
 | Close tab / next tab | ⌘W / Ctrl+Tab |
 | Settings (theme, font, ignore options, algorithm) | ⚙ or ⌘, |
 

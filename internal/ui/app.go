@@ -13,11 +13,13 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"sync"
 	"time"
 
 	"github.com/wailsapp/wails/v2/pkg/runtime"
 
 	"compare/internal/settings"
+	"compare/internal/watch"
 )
 
 // App is bound to the frontend.
@@ -28,18 +30,62 @@ type App struct {
 	version string
 	// warning is shown once at startup, e.g. for an unreadable settings file.
 	warning string
+
+	// Open text comparisons, by TextView.ID (see compare.go).
+	mu       sync.Mutex
+	compares map[int]*textCompare
+	nextID   int
+	watcher  *watch.Watcher // started on first use; nil if unavailable
+	// emit sends an event to the frontend; replaced in tests.
+	emit func(name string, data any)
 }
 
 // New returns the app for the given settings store and command-line paths
 // (zero, one or two).
 func New(store *settings.Store, args []string, version string) *App {
-	return &App{store: store, args: args, version: version}
+	a := &App{store: store, args: args, version: version, compares: map[int]*textCompare{}}
+	a.emit = func(name string, data any) {
+		if a.ctx != nil {
+			runtime.EventsEmit(a.ctx, name, data)
+		}
+	}
+	return a
 }
 
 // OnStartup returns the Wails startup hook for a. It's a function rather
 // than a method so Wails doesn't expose it to the frontend.
 func OnStartup(a *App) func(context.Context) {
 	return func(ctx context.Context) { a.ctx = ctx }
+}
+
+// OnBeforeClose returns the Wails hook that runs when the window is about
+// to close: with unsaved edits it asks first, and returns true to keep the
+// window open.
+func OnBeforeClose(a *App) func(context.Context) bool {
+	return func(ctx context.Context) bool {
+		n := a.unsaved()
+		if n == 0 {
+			return false
+		}
+		msg := "A file has unsaved changes."
+		if n > 1 {
+			msg = fmt.Sprintf("%d files have unsaved changes.", n)
+		}
+		choice, err := runtime.MessageDialog(ctx, runtime.MessageDialogOptions{
+			Type:          runtime.QuestionDialog,
+			Title:         "Quit without saving?",
+			Message:       msg + " If you quit now, the changes are lost.",
+			Buttons:       []string{"Quit", "Cancel"},
+			DefaultButton: "Cancel",
+			CancelButton:  "Cancel",
+		})
+		return err != nil || choice != "Quit"
+	}
+}
+
+// OnShutdown returns the Wails hook that stops file watching.
+func OnShutdown(a *App) func(context.Context) {
+	return func(context.Context) { a.shutdown() }
 }
 
 // SetWarning records a message to show once at startup.
@@ -133,18 +179,6 @@ func describe(side, path string, err error) error {
 	return fmt.Errorf("%s: %w", side, err)
 }
 
-// CompareText loads and compares two files with the saved settings, and
-// records the pair in the recent list.
-func (a *App) CompareText(left, right string) (*TextView, error) {
-	st, _ := a.store.Settings()
-	v, err := BuildTextView(left, right, st)
-	if err != nil {
-		return nil, err
-	}
-	a.addRecent(settings.Text, left, right)
-	return v, nil
-}
-
 // OpenFolder records a folder comparison in the recent list. The folder
 // view itself arrives in Phase 5.
 func (a *App) OpenFolder(left, right string) error {
@@ -216,4 +250,14 @@ func startDir(p string) string {
 		return filepath.Dir(p)
 	}
 	return ""
+}
+
+// BrowseSave shows the native save dialog, starting at the file start. It
+// returns "" if the user cancels.
+func (a *App) BrowseSave(title, start string) (string, error) {
+	return runtime.SaveFileDialog(a.ctx, runtime.SaveDialogOptions{
+		Title:            title,
+		DefaultDirectory: startDir(start),
+		DefaultFilename:  filepath.Base(start),
+	})
 }

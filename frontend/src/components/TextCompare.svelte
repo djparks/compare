@@ -1,104 +1,341 @@
 <script lang="ts">
-  import { EditorState } from "@codemirror/state";
-  import { EditorView, lineNumbers } from "@codemirror/view";
-  import { onMount } from "svelte";
+  import { onDestroy, onMount, untrack } from "svelte";
   import { showEnd } from "../lib/actions";
-  import { buildDecorations, lineHeightFor, type Side } from "../lib/align";
-  import { api } from "../lib/api";
+  import { lineHeightFor } from "../lib/align";
+  import { api, clipboard, onFileChanged } from "../lib/api";
   import { dropZone } from "../lib/drop";
-  import { formatSize } from "../lib/format";
-  import { setScroll, syncScroll } from "../lib/scrollsync";
+  import { other, type Side } from "../lib/edits";
+  import { firstHunkFrom, hunkAt, nextHunk, prevHunk, type FilterMode } from "../lib/filter";
+  import { docTop } from "../lib/geometry";
+  import type { MenuEntry } from "../lib/menu";
   import { app, errorText } from "../lib/state.svelte";
   import type { CompareTab } from "../lib/tabs";
-  import type { FileInfo, TextView } from "../lib/types";
+  import { TextPanes, type ViewConfig } from "../lib/textpanes";
+  import type { DiffData, FileChange, FileInfo, SideName, TextView } from "../lib/types";
+  import ContextMenu from "./ContextMenu.svelte";
+  import FileInfoBar from "./FileInfoBar.svelte";
+  import LineDetails from "./LineDetails.svelte";
+  import OverviewMap from "./OverviewMap.svelte";
 
   let { tab, active }: { tab: CompareTab; active: boolean } = $props();
 
-  // Raw (not deeply reactive): a big file's rows would be slow to proxy.
-  let view = $state.raw<TextView | null>(null);
+  const NAMES: Record<Side, SideName> = { 1: "left", 2: "right" };
+  const isMac = navigator.platform.toLowerCase().includes("mac");
+  const MOD = isMac ? "⌘" : "Ctrl+";
+  const ALT = isMac ? "⌥" : "Alt+";
+
+  // --- comparison state -------------------------------------------------
+  let id = $state(0); // Go-side comparison id (0: none, or binary)
+  let info = $state<[FileInfo | null, FileInfo | null]>([null, null]);
+  let dirty = $state<[boolean, boolean]>([false, false]);
+  let binary = $state(false);
+  let identical = $state(false);
+  let algorithm = $state("");
+  let diffMillis = $state(0);
   let error = $state("");
   let loading = $state(false);
-  let current = $state(-1); // index into important hunks
-  let leftEl = $state<HTMLDivElement>();
-  let rightEl = $state<HTMLDivElement>();
+  let loadedPaths = ["", ""]; // what the view shows, so a save-as doesn't reload
+
   let leftPath = $state("");
   let rightPath = $state("");
-  let editors: EditorView[] = [];
+  let leftEl = $state<HTMLDivElement>();
+  let rightEl = $state<HTMLDivElement>();
+  let panes: TextPanes | null = null;
 
-  // Navigation skips hunks made only of ignored differences.
-  let hunks = $derived(view ? view.hunks.filter((h) => h[2] === 0) : []);
-  let minorCount = $derived(view ? view.hunks.length - hunks.length : 0);
-  let binary = $derived(view !== null && (view.left.binary || view.right.binary));
+  // --- view state ---------------------------------------------------------
+  let mode = $state<FilterMode>("all");
+  let minor = $state(false);
+  let readOnly = $state<[boolean, boolean]>([false, false]);
+  let cursorRow = $state(-1);
+  let focusSide = $state<Side>(1);
+  /** Bumped whenever rows or the filter change, so derived UI recomputes. */
+  let rev = $state(0);
+  let banners = $state<Partial<Record<SideName, FileChange>>>({});
+  let menu = $state<{ x: number; y: number; items: MenuEntry[] } | null>(null);
+  let strip = $state<{ i: number; y: number; h: number }[]>([]);
+  let viewport = $state<[number, number]>([0, 0]);
 
-  // Reload when the paths or the settings change.
+  let settings = $derived(app.settings);
+  let lineH = $derived(lineHeightFor(settings?.fontSize ?? 13));
+  let wrap = $derived(settings?.wordWrap ?? false);
+  let whitespace = $derived(settings?.showWhitespace ?? false);
+  let showDetails = $derived(settings?.lineDetails ?? true);
+  let contextLines = $derived(settings?.contextLines ?? 3);
+  let tabWidth = $derived(settings?.tabWidth ?? 4);
+
+  // Hunks that count under the Minor toggle, for navigation and status.
+  let counted = $derived.by(() => {
+    void rev;
+    return panes ? panes.counted : [];
+  });
+  let allHunks = $derived.by(() => {
+    void rev;
+    return panes ? panes.hunks : [];
+  });
+  let rowsView = $derived.by(() => {
+    void rev;
+    return panes ? panes.rows : [];
+  });
+  let currentHunk = $derived(hunkAt(counted, cursorRow));
+  let anyDirty = $derived(dirty[0] || dirty[1]);
+
+  $effect(() => app.setDirty(tab.id, anyDirty));
+
+  // --- loading --------------------------------------------------------------
+
+  // Load when the tab's paths change (but not after a save-as, which only
+  // renames the side).
   $effect(() => {
     const { left, right } = tab;
-    void app.settingsRev;
     leftPath = left;
     rightPath = right;
+    if (left === loadedPaths[0] && right === loadedPaths[1]) return;
     void load(left, right);
   });
 
+  // Compare settings changed: re-diff the current text (edits are kept).
+  let seenSettingsRev = app.settingsRev;
+  $effect(() => {
+    const r = app.settingsRev;
+    if (r === seenSettingsRev) return;
+    seenSettingsRev = r;
+    if (id) void queueRediff(true);
+    else if (binary) void load(tab.left, tab.right);
+  });
+
+  // View settings apply live.
+  $effect(() => {
+    const cfg = viewConfig();
+    panes?.configure(cfg);
+  });
+
+  $effect(() => {
+    const f = { mode, context: contextLines, minor };
+    if (!panes) return;
+    untrack(() => {
+      panes!.setFilter(f);
+      rev++;
+      // Keep the cursor's row in view as sections collapse or expand.
+      const row = cursorRow;
+      if (row >= 0) requestAnimationFrame(() => panes?.scrollToRow(row));
+    });
+  });
+
+  function viewConfig(): ViewConfig {
+    return { lineHeight: lineH, wrap, whitespace, tabWidth, readOnly: [readOnly[0], readOnly[1]] };
+  }
+
   async function load(left: string, right: string) {
     loading = true;
+    loadedPaths = [left, right];
     try {
-      view = await api.compareText(left, right);
+      const v = await api.compareText(left, right);
+      if (loadedPaths[0] !== left || loadedPaths[1] !== right) {
+        if (v.id) void api.closeText(v.id); // superseded by a newer load
+        return;
+      }
+      if (id) void api.closeText(id);
+      id = v.id;
       error = "";
-      current = -1;
+      banners = {};
+      showView(v);
     } catch (e) {
-      view = null;
+      if (id) void api.closeText(id);
+      id = 0;
+      info = [null, null];
+      dirty = [false, false];
+      binary = false;
       error = errorText(e);
     } finally {
       loading = false;
     }
   }
 
-  // (Re)build the panes when the view, the elements or the font change.
-  $effect(() => {
-    const v = view;
-    const fontSize = app.settings?.fontSize ?? 13;
-    const tabWidth = app.settings?.tabWidth ?? 4;
-    if (!v || binary || !leftEl || !rightEl) return;
-    const lineH = lineHeightFor(fontSize);
-    const make = (parent: HTMLElement, lines: string[], side: Side) => {
-      const doc = lines.join("\n");
-      const decorations = buildDecorations(EditorState.create({ doc }).doc, lines.length, v.rows, v.spans, side, lineH);
-      return new EditorView({
-        parent,
-        state: EditorState.create({
-          doc,
-          extensions: [
-            lineNumbers(),
-            EditorState.readOnly.of(true), // editing arrives in Phase 3
-            EditorState.tabSize.of(tabWidth),
-            EditorView.decorations.of(decorations),
-          ],
-        }),
-      });
-    };
-    const l = make(leftEl, v.leftLines, 1);
-    const r = make(rightEl, v.rightLines, 2);
-    editors = [l, r];
-    const unsync = syncScroll(l.scrollDOM, r.scrollDOM);
-    return () => {
-      unsync();
-      l.destroy();
-      r.destroy();
-      editors = [];
-    };
-  });
-
-  function goTo(delta: number) {
-    if (hunks.length === 0 || editors.length === 0) return;
-    current = Math.max(0, Math.min(hunks.length - 1, current + delta));
-    const row = hunks[current]![0];
-    const lineH = lineHeightFor(app.settings?.fontSize ?? 13);
-    const top = Math.max(0, row * lineH - editors[0]!.scrollDOM.clientHeight / 3);
-    // Row i is at the same y in both panes, so set both directly.
-    for (const e of editors) setScroll(e.scrollDOM, top, e.scrollDOM.scrollLeft);
+  function showView(v: TextView) {
+    info = [v.left, v.right];
+    binary = v.left.binary || v.right.binary;
+    cursorRow = -1;
+    if (!binary) panes?.load(v.leftLines, v.rightLines, v);
+    applyMeta(v);
   }
 
-  function setPaths(left: string, right: string) {
+  function applyMeta(d: DiffData) {
+    identical = d.identical;
+    algorithm = d.algorithm;
+    diffMillis = d.diffMillis;
+    dirty = [d.leftDirty, d.rightDirty];
+    rev++;
+  }
+
+  function applyDiff(d: DiffData) {
+    panes?.setDiff(d);
+    applyMeta(d);
+    if (panes) cursorRow = panes.cursorRow(focusSide);
+  }
+
+  // --- re-diff after edits (debounced) ------------------------------------
+
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let edited = new Set<Side>();
+  let queue: Promise<void> = Promise.resolve();
+
+  function onEdited(side: Side) {
+    edited.add(side);
+    dirty[side - 1] = true; // confirmed (or not) by the re-diff
+    clearTimeout(timer);
+    timer = setTimeout(() => void queueRediff(), 300);
+  }
+
+  function queueRediff(force = false): Promise<void> {
+    clearTimeout(timer);
+    queue = queue.then(() => rediff(force));
+    return queue;
+  }
+
+  async function rediff(force: boolean) {
+    if (!panes || !id || (!force && edited.size === 0 && !panes.stale())) return;
+    const sides = edited;
+    edited = new Set();
+    const versions = panes.versions();
+    const l = sides.has(1) ? panes.pane(1).text() : null;
+    const r = sides.has(2) ? panes.pane(2).text() : null;
+    try {
+      const d = await api.rediff(id, l, r);
+      const now = panes.versions();
+      // Edited again meanwhile: a newer re-diff is already scheduled.
+      if (now[0] === versions[0] && now[1] === versions[1]) applyDiff(d);
+    } catch (e) {
+      sides.forEach((s) => edited.add(s));
+      app.toast(errorText(e));
+    }
+  }
+
+  /** Waits until the rows match the documents. */
+  async function flush() {
+    for (let i = 0; i < 5 && panes && (edited.size > 0 || panes.stale()); i++) await queueRediff();
+  }
+
+  // --- saving -----------------------------------------------------------
+
+  async function save(side: Side, as = false): Promise<boolean> {
+    if (!id) return false;
+    await flush();
+    const name = NAMES[side];
+    let path = "";
+    if (as) {
+      try {
+        path = await api.browseSave(`Save the ${name} file as`, info[side - 1]?.path ?? "");
+      } catch (e) {
+        app.toast(errorText(e));
+        return false;
+      }
+      if (!path) return false;
+    }
+    try {
+      const res = await api.saveText(id, name, path);
+      info[side - 1] = res.info;
+      dirty[side - 1] = res.dirty;
+      delete banners[name];
+      if (as) {
+        loadedPaths[side - 1] = res.info.path;
+        const [l, r] = side === 1 ? [res.info.path, tab.right] : [tab.left, res.info.path];
+        loadedPaths = [l, r];
+        app.update(tab.id, l, r);
+      }
+      return true;
+    } catch (e) {
+      app.toast(errorText(e));
+      return false;
+    }
+  }
+
+  async function saveAll(): Promise<boolean> {
+    await flush();
+    let ok = true;
+    for (const s of [1, 2] as const) if (dirty[s - 1]) ok = (await save(s)) && ok;
+    return ok;
+  }
+
+  function dirtyNames(): string {
+    return ([1, 2] as const)
+      .filter((s) => dirty[s - 1])
+      .map((s) => info[s - 1]?.name ?? NAMES[s])
+      .join(" and ");
+  }
+
+  /** Asks before discarding edits; true to go ahead. */
+  async function confirmDiscard(what: string, sides: Side[] = [1, 2]): Promise<boolean> {
+    await flush();
+    if (!sides.some((s) => dirty[s - 1])) return true;
+    const c = await app.ask({
+      title: `${what}?`,
+      message: `${dirtyNames()} ${anyDirtyCount() > 1 ? "have" : "has"} unsaved changes, which will be lost.`,
+      buttons: ["Cancel", what],
+      primary: "Cancel",
+      danger: what,
+    });
+    return c === what;
+  }
+  const anyDirtyCount = () => (dirty[0] ? 1 : 0) + (dirty[1] ? 1 : 0);
+
+  async function closeGuard(): Promise<boolean> {
+    await flush();
+    if (!anyDirty) return true;
+    const c = await app.ask({
+      title: "Save changes?",
+      message: `Save the changes to ${dirtyNames()} before closing?`,
+      buttons: ["Cancel", "Don't Save", "Save"],
+      primary: "Save",
+      danger: "Don't Save",
+    });
+    if (c === "Save") return saveAll();
+    return c === "Don't Save";
+  }
+
+  // --- reloading, formats -------------------------------------------------
+
+  async function reload(side: SideName | "both", encoding = "") {
+    if (!id) return void load(tab.left, tab.right);
+    const sides: Side[] = side === "both" ? [1, 2] : [side === "left" ? 1 : 2];
+    if (!(await confirmDiscard(encoding ? "Reopen" : "Reload", sides))) return;
+    try {
+      const v = await api.reloadText(id, side, encoding);
+      if (side === "both") {
+        banners = {};
+        showView(v);
+      } else {
+        const s: Side = side === "left" ? 1 : 2;
+        delete banners[side];
+        info[s - 1] = s === 1 ? v.left : v.right;
+        panes?.loadSide(s, s === 1 ? v.leftLines : v.rightLines, v);
+        applyMeta(v);
+      }
+    } catch (e) {
+      app.toast(errorText(e));
+    }
+  }
+
+  async function setFormat(side: Side, encoding: string, bom: boolean, eol: string) {
+    if (!id) return;
+    await flush();
+    try {
+      const fc = await api.setFormat(id, NAMES[side], encoding, bom, eol);
+      info[side - 1] = fc.info;
+      if (!panes?.stale()) applyDiff(fc.diff);
+      dirty[side - 1] = fc.dirty;
+    } catch (e) {
+      app.toast(errorText(e));
+    }
+  }
+
+  // --- paths ------------------------------------------------------------
+
+  async function setPaths(left: string, right: string) {
+    if (!(await confirmDiscard("Discard Changes"))) {
+      leftPath = tab.left;
+      rightPath = tab.right;
+      return;
+    }
     if (left === tab.left && right === tab.right) void load(left, right);
     else app.update(tab.id, left, right);
   }
@@ -106,96 +343,365 @@
   function commit(side: "left" | "right") {
     const l = leftPath.trim();
     const r = rightPath.trim();
-    if (side === "left" ? l !== tab.left : r !== tab.right) setPaths(l, r);
+    if (side === "left" ? l !== tab.left : r !== tab.right) void setPaths(l, r);
   }
 
   async function browse(side: "left" | "right") {
     try {
       const start = side === "left" ? tab.left : tab.right;
       const p = await api.browseFile(`Choose the ${side} file`, start);
-      if (p) setPaths(side === "left" ? p : tab.left, side === "right" ? p : tab.right);
+      if (p) void setPaths(side === "left" ? p : tab.left, side === "right" ? p : tab.right);
     } catch (e) {
       app.toast(errorText(e));
     }
   }
 
+  // --- navigation ---------------------------------------------------------
+
+  function goToHunk(i: number) {
+    const h = counted[i];
+    if (!h || !panes) return;
+    panes.scrollToRow(h[0]);
+    cursorRow = h[0];
+  }
+
+  function goTo(where: "next" | "prev" | "first" | "last") {
+    if (counted.length === 0) return;
+    let i = -1;
+    if (where === "first") i = 0;
+    else if (where === "last") i = counted.length - 1;
+    else if (where === "next") i = nextHunk(counted, cursorRow);
+    else i = prevHunk(counted, cursorRow < 0 ? 0 : cursorRow);
+    if (i >= 0) goToHunk(i);
+  }
+
+  // --- copying ------------------------------------------------------------
+
+  async function copySection(from: Side, row = cursorRow) {
+    await flush();
+    if (!panes) return;
+    const h = panes.hunkAtRow(row);
+    if (h < 0) return void app.toast("Put the cursor on a difference to copy it.", "info");
+    const [s, e] = panes.hunks[h]!;
+    report(panes.copyRows(s, e, from));
+  }
+
+  async function copyLine(from: Side, row: number) {
+    await flush();
+    if (panes && row >= 0) report(panes.copyRows(row, row + 1, from));
+  }
+
+  async function copyAll(from: Side) {
+    if (panes) report(panes.copyAll(from));
+  }
+
+  function report(msg: string) {
+    if (msg) app.toast(msg, "info");
+  }
+
+  async function pasteReplace(side: Side) {
+    try {
+      const text = await clipboard.read();
+      if (panes) report(panes.replaceAll(side, text));
+    } catch (e) {
+      app.toast(`Couldn't read the clipboard: ${errorText(e)}`);
+    }
+  }
+
+  // --- context menu -------------------------------------------------------
+
+  function openMenu(side: Side, e: MouseEvent, row: number) {
+    const p = panes!.pane(side);
+    const to = other(side);
+    const dir = side === 1 ? "Right" : "Left";
+    const ro = readOnly[to - 1];
+    const inHunk = row >= 0 && panes!.hunkAtRow(row) >= 0;
+    const hasSel = !p.view.state.selection.main.empty;
+    const phase = (n: number) => `Arrives in Phase ${n}`;
+    menu = {
+      x: e.clientX,
+      y: e.clientY,
+      items: [
+        { label: "Align With…", disabled: true, title: phase(4) },
+        { label: "Isolate", disabled: true, title: phase(4) },
+        { label: "Replacement…", disabled: true, title: phase(7) },
+        "separator",
+        {
+          label: `Copy to ${dir}`,
+          shortcut: `${MOD}${ALT}${side === 1 ? "→" : "←"}`,
+          disabled: !inHunk || ro,
+          action: () => void copySection(side, row),
+        },
+        { label: `Copy Line to ${dir}`, disabled: row < 0 || ro, action: () => void copyLine(side, row) },
+        { label: `Copy All to ${dir}`, disabled: ro, action: () => void copyAll(side) },
+        "separator",
+        { label: "Increase Indent", disabled: readOnly[side - 1], action: () => p.indentMore() },
+        { label: "Decrease Indent", disabled: readOnly[side - 1], action: () => p.indentLess() },
+        "separator",
+        {
+          label: "Cut",
+          shortcut: `${MOD}X`,
+          disabled: !hasSel || readOnly[side - 1],
+          action: async () => {
+            await clipboard.write(p.selectedText());
+            p.insert("");
+          },
+        },
+        { label: "Copy", shortcut: `${MOD}C`, disabled: !hasSel, action: () => void clipboard.write(p.selectedText()) },
+        {
+          label: "Paste",
+          shortcut: `${MOD}V`,
+          disabled: readOnly[side - 1],
+          action: async () => p.insert(await clipboard.read()),
+        },
+        { label: "Paste to Replace Side", disabled: readOnly[side - 1], action: () => void pasteReplace(side) },
+      ],
+    };
+  }
+
+  // --- overlays (centre strip, overview) --------------------------------
+
+  function updateOverlays() {
+    if (!panes) return;
+    const g = panes.geom[0];
+    const sc = panes.pane(1).view.scrollDOM;
+    const n = panes.rows.length;
+    if (n === 0) {
+      strip = [];
+      viewport = [0, 0];
+      return;
+    }
+    const off = docTop(g.view) - sc.scrollTop;
+    const [a, b] = g.visibleRows();
+    viewport = [a / n, Math.min(1, (b + 1) / n)];
+    const items: { i: number; y: number; h: number }[] = [];
+    const hunks = panes.hunks;
+    for (let i = firstHunkFrom(hunks, a); i < hunks.length && hunks[i]![0] <= b; i++) {
+      const h = hunks[i]!;
+      if (panes.hidden?.[h[0]]) continue;
+      if (h[2] === 1 && !minor) continue;
+      const y = g.rowTop(h[0]) + off;
+      items.push({ i, y, h: Math.max(lineH, g.rowTop(h[1]) + off - y) });
+    }
+    strip = items;
+  }
+
+  async function stripCopy(i: number, from: Side) {
+    await flush();
+    const h = panes?.hunks[i];
+    if (h && panes) report(panes.copyRows(h[0], h[1], from));
+  }
+
+  // --- details pane -------------------------------------------------------
+
+  let details = $derived.by(() => {
+    void rev;
+    const row = cursorRow;
+    if (!panes || row < 0 || row >= panes.rows.length) return null;
+    const r = panes.rows[row]!;
+    return { left: panes.lineText(1, row), right: panes.lineText(2, row), ln: r[1], rn: r[2] };
+  });
+
+  // --- toggles saved as settings -------------------------------------------
+
+  async function toggle(key: "wordWrap" | "showWhitespace" | "lineDetails") {
+    if (!app.settings) return;
+    const next = { ...$state.snapshot(app.settings), [key]: !app.settings[key] };
+    app.settings = next as typeof app.settings; // apply now; saved below
+    try {
+      app.settings = await api.saveSettings(next as typeof app.settings);
+    } catch (e) {
+      app.toast(errorText(e));
+    }
+  }
+
+  async function setContext(n: number) {
+    if (!app.settings || !Number.isFinite(n)) return;
+    const next = { ...$state.snapshot(app.settings), contextLines: Math.max(0, Math.min(99, Math.round(n))) };
+    app.settings = next as typeof app.settings;
+    try {
+      app.settings = await api.saveSettings(next as typeof app.settings);
+    } catch (e) {
+      app.toast(errorText(e));
+    }
+  }
+
+  // --- lifecycle --------------------------------------------------------
+
   onMount(() => {
+    panes = new TextPanes(
+      leftEl!,
+      rightEl!,
+      {
+        edited: onEdited,
+        cursor: (side, row) => {
+          if (side === focusSide || row >= 0) cursorRow = row;
+        },
+        focus: (side) => {
+          focusSide = side;
+          cursorRow = panes!.cursorRow(side);
+        },
+        viewport: updateOverlays,
+        contextMenu: openMenu,
+      },
+      viewConfig(),
+    );
+    rev++;
+    app.setGuard(tab.id, closeGuard);
+
     const zone = (side: "left" | "right") => (paths: string[]) => {
-      if (paths.length === 2) setPaths(paths[0]!, paths[1]!);
-      else if (paths.length === 1) setPaths(side === "left" ? paths[0]! : tab.left, side === "right" ? paths[0]! : tab.right);
+      if (paths.length === 2) void setPaths(paths[0]!, paths[1]!);
+      else if (paths.length === 1) void setPaths(side === "left" ? paths[0]! : tab.left, side === "right" ? paths[0]! : tab.right);
       else app.toast(`Drop one or two files, not ${paths.length}.`);
     };
     const offL = dropZone(`left-${tab.id}`, zone("left"));
     const offR = dropZone(`right-${tab.id}`, zone("right"));
+    const offChange = onFileChanged((c) => {
+      if (c.id === id) banners = { ...banners, [c.side]: c };
+    });
     return () => {
       offL();
       offR();
+      offChange();
     };
   });
 
+  onDestroy(() => {
+    clearTimeout(timer);
+    app.setGuard(tab.id, null);
+    if (id) void api.closeText(id);
+    panes?.destroy();
+    panes = null;
+  });
+
   function onKeydown(e: KeyboardEvent) {
-    if (!active || app.settingsOpen) return;
+    if (!active || app.settingsOpen || app.question || menu || e.defaultPrevented) return;
     const mod = e.metaKey || e.ctrlKey;
-    if (e.key === "F8" || (e.altKey && e.key === "ArrowDown")) {
+    const key = e.key;
+    if (key === "F8" || (e.altKey && !mod && key === "ArrowDown")) {
       e.preventDefault();
-      goTo(+1);
-    } else if (e.key === "F7" || (e.altKey && e.key === "ArrowUp")) {
+      goTo(e.shiftKey && key === "F8" ? "last" : "next");
+    } else if (key === "F7" || (e.altKey && !mod && key === "ArrowUp")) {
       e.preventDefault();
-      goTo(-1);
-    } else if (e.key === "F5" || (mod && e.key.toLowerCase() === "r")) {
+      goTo(e.shiftKey && key === "F7" ? "first" : "prev");
+    } else if (key === "F5" || (mod && !e.shiftKey && key.toLowerCase() === "r")) {
       e.preventDefault(); // otherwise the web view reloads the whole app
-      void load(tab.left, tab.right);
+      void reload("both");
+    } else if (mod && key.toLowerCase() === "s") {
+      e.preventDefault();
+      if (e.shiftKey) void save(focusSide, true);
+      else void saveAll();
+    } else if (mod && e.altKey && (key === "ArrowRight" || key === "ArrowLeft")) {
+      e.preventDefault();
+      void copySection(key === "ArrowRight" ? 1 : 2);
     }
   }
 
-  function info(f: FileInfo): string {
-    if (f.binary) return `Binary · ${formatSize(f.size)}`;
-    const parts = [
-      f.encoding + (f.bom ? " BOM" : ""),
-      f.lineEnding === "none" ? "no line endings" : f.lineEnding + (f.mixedLineEndings ? " (mixed)" : ""),
-      `${f.lines.toLocaleString()} lines`,
-      formatSize(f.size),
-      new Date(f.modTime).toLocaleString(),
-    ];
-    return parts.join(" · ");
+  function infoFor(side: Side): FileInfo | null {
+    return info[side - 1] ?? null;
+  }
+  function dirtyAt(side: Side): boolean {
+    return dirty[side - 1] ?? false;
   }
 
   let status = $derived.by(() => {
-    if (!view) return "";
-    if (binary) return view.identical ? "Binary files are identical" : "Binary files differ";
-    if (view.identical) return minorCount > 0 ? "Identical, apart from ignored differences" : "Files are identical";
-    const n = hunks.length;
-    const pos = current >= 0 ? `Difference ${current + 1} of ${n}` : `${n} difference${n === 1 ? "" : "s"}`;
-    return minorCount > 0 ? `${pos} (+${minorCount} ignored)` : pos;
+    void rev;
+    if (error || !info[0]) return "";
+    if (binary) return identical ? "Binary files are identical" : "Binary files differ";
+    const ignored = allHunks.length - counted.length;
+    if (counted.length === 0) return identical ? (ignored > 0 ? "Identical, apart from ignored differences" : "Files are identical") : "No differences counted";
+    const n = counted.length;
+    const pos = currentHunk >= 0 ? `Difference ${currentHunk + 1} of ${n}` : `${n} difference${n === 1 ? "" : "s"}`;
+    return ignored > 0 ? `${pos} (+${ignored} ignored)` : pos;
   });
+
+  const FILTERS: { mode: FilterMode; label: string; title: string }[] = [
+    { mode: "all", label: "All", title: "Show all lines" },
+    { mode: "diffs", label: "Diffs", title: "Show only differences" },
+    { mode: "same", label: "Same", title: "Show only lines that are the same" },
+    { mode: "context", label: "Context", title: "Show differences with surrounding lines" },
+  ];
 </script>
 
 <svelte:window onkeydown={onKeydown} />
 
 <div class="compare">
   <div class="paths">
-    {#each ["left", "right"] as const as side (side)}
+    {#each [1, 2] as const as side (side)}
+      {@const name = NAMES[side]}
       <div class="side">
         <div class="pathbar">
-          {#if side === "left"}
+          {#if side === 1}
             <input type="text" bind:value={leftPath} use:showEnd={leftPath} spellcheck="false" aria-label="Left file"
               onkeydown={(e) => e.key === "Enter" && commit("left")} onblur={() => commit("left")} />
           {:else}
             <input type="text" bind:value={rightPath} use:showEnd={rightPath} spellcheck="false" aria-label="Right file"
               onkeydown={(e) => e.key === "Enter" && commit("right")} onblur={() => commit("right")} />
           {/if}
-          <button onclick={() => browse(side)}>Browse…</button>
+          <button onclick={() => browse(name)}>Browse…</button>
+          <button
+            class="icon lock"
+            class:on={readOnly[side - 1]}
+            aria-pressed={readOnly[side - 1]}
+            title={readOnly[side - 1] ? "Read-only: click to allow editing" : "Editable: click to make read-only"}
+            onclick={() => (readOnly[side - 1] = !readOnly[side - 1])}
+            disabled={!id}>{readOnly[side - 1] ? "🔒" : "🔓"}</button
+          >
+          <button onclick={() => save(side)} disabled={!id || !dirty[side - 1]} title="Save the {name} file ({MOD}S saves both)">Save</button>
+          <button onclick={() => save(side, true)} disabled={!id} title="Save the {name} file under another name">Save As…</button>
         </div>
-        <div class="info">{view ? info(side === "left" ? view.left : view.right) : " "}</div>
+        <FileInfoBar
+          info={infoFor(side)}
+          dirty={dirtyAt(side)}
+          disabled={!id}
+          onconvert={(enc, bom) => setFormat(side, enc, bom, "")}
+          onreopen={(enc) => reload(name, enc)}
+          oneol={(eol) => setFormat(side, "", infoFor(side)?.bom ?? false, eol)}
+        />
+        {#if banners[name]}
+          <div class="banner" role="alert">
+            <span>
+              {banners[name]!.deleted ? `The ${name} file was deleted or moved.` : `The ${name} file changed on disk.`}
+            </span>
+            {#if !banners[name]!.deleted}<button onclick={() => reload(name)}>Reload</button>{/if}
+            <button onclick={() => delete banners[name]}>Ignore</button>
+          </div>
+        {/if}
       </div>
     {/each}
   </div>
 
   <div class="toolbar">
-    <button onclick={() => goTo(-1)} disabled={hunks.length === 0} title="Previous difference (F7)">↑ Prev</button>
-    <button onclick={() => goTo(+1)} disabled={hunks.length === 0} title="Next difference (F8)">↓ Next</button>
-    <button onclick={() => setPaths(tab.right, tab.left)} title="Swap sides">⇄ Swap</button>
-    <button onclick={() => load(tab.left, tab.right)} title="Reload both files (F5)">⟳ Reload</button>
+    <div class="group">
+      <button onclick={() => goTo("first")} disabled={counted.length === 0} title="First difference (Shift+F7)">⤒</button>
+      <button onclick={() => goTo("prev")} disabled={counted.length === 0} title="Previous difference (F7)">↑ Prev</button>
+      <button onclick={() => goTo("next")} disabled={counted.length === 0} title="Next difference (F8)">↓ Next</button>
+      <button onclick={() => goTo("last")} disabled={counted.length === 0} title="Last difference (Shift+F8)">⤓</button>
+    </div>
+    <div class="group seg" role="radiogroup" aria-label="View filter">
+      {#each FILTERS as f (f.mode)}
+        <button role="radio" aria-checked={mode === f.mode} class:on={mode === f.mode} title={f.title} onclick={() => (mode = f.mode)}>{f.label}</button>
+      {/each}
+      {#if mode === "context"}
+        <input class="ctx" type="number" min="0" max="99" value={contextLines} aria-label="Context lines"
+          onchange={(e) => setContext(+(e.currentTarget as HTMLInputElement).value)} />
+      {/if}
+      <button class:on={minor} aria-pressed={minor} onclick={() => (minor = !minor)}
+        title="Minor: count ignored (unimportant) differences as differences">Minor</button>
+    </div>
+    <div class="group">
+      <button onclick={() => copySection(1)} disabled={!id || currentHunk < 0 && hunkAt(allHunks, cursorRow) < 0} title="Copy this difference to the right ({MOD}{ALT}→)">Copy →</button>
+      <button onclick={() => copySection(2)} disabled={!id || currentHunk < 0 && hunkAt(allHunks, cursorRow) < 0} title="Copy this difference to the left ({MOD}{ALT}←)">← Copy</button>
+    </div>
+    <div class="group">
+      <button class:on={wrap} aria-pressed={wrap} onclick={() => toggle("wordWrap")} title="Wrap long lines">Wrap</button>
+      <button class:on={whitespace} aria-pressed={whitespace} onclick={() => toggle("showWhitespace")} title="Show spaces and tabs">¶</button>
+      <button class:on={showDetails} aria-pressed={showDetails} onclick={() => toggle("lineDetails")} title="Line details pane">Details</button>
+    </div>
+    <div class="group">
+      <button onclick={() => setPaths(tab.right, tab.left)} title="Swap sides">⇄ Swap</button>
+      <button onclick={() => reload("both")} title="Reload both files (F5)">⟳ Reload</button>
+    </div>
     {#if loading}<span class="muted">Comparing…</span>{/if}
   </div>
 
@@ -206,14 +712,31 @@
   {/if}
   <div class="panes" hidden={!!error || binary}>
     <div class="pane" data-drop={`left-${tab.id}`} bind:this={leftEl}></div>
+    <div class="strip" aria-label="Copy differences">
+      {#each strip as s (s.i)}
+        <div class="hunk" style:top="{s.y}px" style:height="{s.h}px">
+          <button class="arrow" title="Copy to right" disabled={readOnly[1]} onclick={() => stripCopy(s.i, 1)}>▶</button>
+          <button class="arrow" title="Copy to left" disabled={readOnly[0]} onclick={() => stripCopy(s.i, 2)}>◀</button>
+        </div>
+      {/each}
+    </div>
     <div class="pane" data-drop={`right-${tab.id}`} bind:this={rightEl}></div>
+    <OverviewMap rows={rowsView} {counted} {minor} {viewport} onjump={(f) => panes?.scrollToFraction(f)} />
   </div>
+
+  {#if showDetails && !error && !binary}
+    <LineDetails left={details?.left ?? null} right={details?.right ?? null} leftNum={details?.ln ?? 0} rightNum={details?.rn ?? 0} {tabWidth} />
+  {/if}
 
   <footer class="status">
     <span>{status}</span>
-    {#if view && !binary}<span class="muted">{view.algorithm} · {view.diffMillis.toFixed(1)} ms</span>{/if}
+    {#if info[0] && !binary && !error}<span class="muted">{algorithm} · {diffMillis.toFixed(1)} ms</span>{/if}
   </footer>
 </div>
+
+{#if menu}
+  <ContextMenu x={menu.x} y={menu.y} items={menu.items} onclose={() => (menu = null)} />
+{/if}
 
 <style>
   .compare {
@@ -242,20 +765,47 @@
     flex: 1;
     min-width: 0;
   }
-  .info {
-    margin-top: 4px;
-    color: var(--muted);
-    font-size: 12px;
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
+  .lock {
+    width: 30px;
+  }
+  .banner {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-top: 6px;
+    padding: 4px 8px;
+    border-radius: 6px;
+    background: var(--left-only);
+    border: 1px solid var(--accent);
+  }
+  .banner span {
+    flex: 1;
   }
   .toolbar {
     display: flex;
-    gap: 6px;
+    flex-wrap: wrap;
+    gap: 10px;
     align-items: center;
     padding: 6px 8px;
     border-bottom: 1px solid var(--border);
+  }
+  .group {
+    display: flex;
+    gap: 4px;
+    align-items: center;
+  }
+  .seg button.on,
+  .group button.on {
+    background: var(--accent);
+    border-color: var(--accent);
+    color: var(--accent-fg);
+  }
+  .ctx {
+    width: 52px;
+    background: var(--bg);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 3px 6px;
   }
   .muted {
     color: var(--muted);
@@ -264,7 +814,7 @@
     flex: 1;
     min-height: 0;
     display: grid;
-    grid-template-columns: 1fr 1fr;
+    grid-template-columns: 1fr 30px 1fr auto;
   }
   .panes[hidden] {
     display: none;
@@ -273,8 +823,37 @@
     min-width: 0;
     min-height: 0;
   }
-  .pane + .pane {
+  .strip {
+    position: relative;
+    overflow: hidden;
+    background: var(--bg-alt);
     border-left: 1px solid var(--border);
+    border-right: 1px solid var(--border);
+  }
+  .hunk {
+    position: absolute;
+    left: 0;
+    right: 0;
+    display: flex;
+    justify-content: center;
+    align-items: flex-start;
+    border-top: 1px solid var(--border);
+    border-bottom: 1px solid var(--border);
+    background: var(--changed);
+  }
+  .arrow {
+    padding: 0;
+    width: 14px;
+    height: var(--line-h);
+    border: none;
+    background: transparent;
+    font-size: 9px;
+    color: var(--fg);
+    line-height: var(--line-h);
+  }
+  .arrow:hover:not(:disabled) {
+    color: var(--accent);
+    background: transparent;
   }
   .message {
     flex: 1;

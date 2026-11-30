@@ -170,17 +170,17 @@ button.icon {
 .pane .cm-content {
   user-select: text;
 }
-.cm-row-changed {
+.pane .cm-line.cm-row-changed {
   background: var(--changed);
 }
-.cm-row-left-only {
+.pane .cm-line.cm-row-left-only {
   background: var(--left-only);
 }
-.cm-row-right-only {
+.pane .cm-line.cm-row-right-only {
   background: var(--right-only);
 }
 /* Differences the compare options ignore: shown, but muted. */
-.cm-row-unimportant {
+.pane .cm-line.cm-row-unimportant {
   background: transparent;
   color: var(--muted);
 }
@@ -192,7 +192,37 @@ button.icon {
   background: var(--intra-minor);
   border-radius: 2px;
 }
-.cm-filler {
+.cm-filler,
+.cm-phantom {
   background: repeating-linear-gradient(135deg, transparent 0 4px, var(--filler) 4px 5px);
   opacity: 0.45;
+}
+/* A section hidden by a view filter (Diffs, Same, Context). */
+.cm-collapsed {
+  overflow: hidden;
+  padding-left: 8px;
+  color: var(--muted);
+  background: var(--bg-alt);
+  border-top: 1px dashed var(--border);
+  border-bottom: 1px dashed var(--border);
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
+  font-size: 12px;
+  box-sizing: border-box;
+}
+/* Overview map colours: stronger than the row tints so they show at 1-2 px. */
+:root {
+  --ov-changed: #d1242f;
+  --ov-left: #0969da;
+  --ov-right: #1a7f37;
+  --ov-minor: #afb8c1;
+}
+/* The cursor's line is outlined, not filled, so row colours stay visible. */
+.pane .cm-line.cm-activeLine:not([class*="cm-row-"]) {
+  background-color: transparent;
+}
+.pane .cm-line.cm-activeLine {
+  box-shadow: inset 0 0 0 1px var(--border);
+}
+.pane .cm-highlightSpace {
+  background-image: radial-gradient(circle at 50% 55%, var(--muted) 15%, transparent 5%);
 }

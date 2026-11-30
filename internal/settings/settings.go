@@ -46,6 +46,14 @@ type Settings struct {
 	Intraline string `json:"intraline"`
 	// Fallback is the encoding for files that aren't UTF-8 or UTF-16.
 	Fallback string `json:"fallbackEncoding"`
+
+	// View options for text comparisons (toolbar toggles).
+	WordWrap       bool `json:"wordWrap"`
+	ShowWhitespace bool `json:"showWhitespace"`
+	LineDetails    bool `json:"lineDetails"`
+	// ContextLines is how many unchanged lines the "Context" filter shows
+	// around each difference.
+	ContextLines int `json:"contextLines"`
 }
 
 // Defaults returns the settings used when none are saved.
@@ -58,6 +66,9 @@ func Defaults() Settings {
 		Algorithm: "histogram",
 		Intraline: "word",
 		Fallback:  "Windows-1252",
+
+		LineDetails:  true,
+		ContextLines: 3,
 	}
 }
 
@@ -82,6 +93,9 @@ func (s *Settings) normalize() {
 	}
 	if !slices.Contains([]string{"Windows-1252", "ISO-8859-1"}, s.Fallback) {
 		s.Fallback = d.Fallback
+	}
+	if s.ContextLines < 0 || s.ContextLines > 99 {
+		s.ContextLines = d.ContextLines
 	}
 	s.Version = Version
 }

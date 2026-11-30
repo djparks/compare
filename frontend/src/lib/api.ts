@@ -4,12 +4,31 @@
 // Promise) and window.runtime. We call them directly instead of using the
 // generated wailsjs bindings, so the frontend builds without a Wails run.
 
-import type { InitialState, Kind, Recent, Settings, TextView } from "./types";
+import type {
+  DiffData,
+  FileChange,
+  FormatChange,
+  InitialState,
+  Kind,
+  LineSpans,
+  Recent,
+  SaveResult,
+  Settings,
+  SideName,
+  TextView,
+} from "./types";
 
 interface Backend {
   Initial(): Promise<InitialState>;
   Classify(left: string, right: string): Promise<Kind>;
   CompareText(left: string, right: string): Promise<TextView>;
+  CloseText(id: number): Promise<void>;
+  Rediff(id: number, edit: { left: string | null; right: string | null }): Promise<DiffData>;
+  SaveText(id: number, side: SideName, path: string): Promise<SaveResult>;
+  SetFormat(id: number, side: SideName, encoding: string, bom: boolean, lineEnding: string): Promise<FormatChange>;
+  ReloadText(id: number, side: SideName | "both", encoding: string): Promise<TextView>;
+  LineDiff(left: string, right: string): Promise<LineSpans>;
+  BrowseSave(title: string, start: string): Promise<string>;
   OpenFolder(left: string, right: string): Promise<void>;
   Settings(): Promise<Settings>;
   SaveSettings(s: Settings): Promise<Settings>;
@@ -23,6 +42,9 @@ interface Backend {
 interface WailsRuntime {
   OnFileDrop(cb: (x: number, y: number, paths: string[]) => void, useDropTarget: boolean): void;
   OnFileDropOff(): void;
+  EventsOnMultiple(name: string, cb: (data: unknown) => void, max: number): () => void;
+  ClipboardGetText(): Promise<string>;
+  ClipboardSetText(text: string): Promise<boolean>;
 }
 
 declare global {
@@ -53,6 +75,14 @@ export const api = {
   initial: () => call((b) => b.Initial()),
   classify: (left: string, right: string) => call((b) => b.Classify(left, right)),
   compareText: (left: string, right: string) => call((b) => b.CompareText(left, right)),
+  closeText: (id: number) => call((b) => b.CloseText(id)),
+  rediff: (id: number, left: string | null, right: string | null) => call((b) => b.Rediff(id, { left, right })),
+  saveText: (id: number, side: SideName, path = "") => call((b) => b.SaveText(id, side, path)),
+  setFormat: (id: number, side: SideName, encoding: string, bom: boolean, lineEnding: string) =>
+    call((b) => b.SetFormat(id, side, encoding, bom, lineEnding)),
+  reloadText: (id: number, side: SideName | "both", encoding = "") => call((b) => b.ReloadText(id, side, encoding)),
+  lineDiff: (left: string, right: string) => call((b) => b.LineDiff(left, right)),
+  browseSave: (title: string, start = "") => call((b) => b.BrowseSave(title, start)),
   openFolder: (left: string, right: string) => call((b) => b.OpenFolder(left, right)),
   settings: () => call((b) => b.Settings()),
   saveSettings: (s: Settings) => call((b) => b.SaveSettings(s)),
@@ -75,3 +105,28 @@ export function onFileDrop(cb: (x: number, y: number, paths: string[]) => void):
   window.runtime.OnFileDrop(cb, true);
   return () => window.runtime?.OnFileDropOff();
 }
+
+/** Listens for files changing on disk; returns a function that stops. */
+export function onFileChanged(cb: (c: FileChange) => void): () => void {
+  if (!window.runtime?.EventsOnMultiple) return () => {};
+  return window.runtime.EventsOnMultiple("file-changed", (d) => cb(d as FileChange), -1);
+}
+
+/**
+ * The system clipboard. Wails' runtime works everywhere (navigator.clipboard
+ * needs permissions the web view may not grant); the browser API is the
+ * fallback when testing in a plain browser.
+ */
+export const clipboard = {
+  async read(): Promise<string> {
+    if (window.runtime?.ClipboardGetText) return window.runtime.ClipboardGetText();
+    return navigator.clipboard.readText();
+  },
+  async write(text: string): Promise<void> {
+    if (window.runtime?.ClipboardSetText) {
+      await window.runtime.ClipboardSetText(text);
+      return;
+    }
+    await navigator.clipboard.writeText(text);
+  },
+};

@@ -30,10 +30,14 @@
     e.preventDefault();
     saving = true;
     try {
+      const before = app.settings!;
       const saved = await api.saveSettings($state.snapshot(draft) as Settings);
       app.settings = saved;
       applyAppearance(saved);
-      app.settingsRev++; // open comparisons reload with the new options
+      // Open comparisons re-diff (keeping edits) when a compare option
+      // changed; look settings apply live.
+      const key = (s: Settings) => JSON.stringify([s.compare, s.algorithm, s.intraline, s.fallbackEncoding]);
+      if (key(before) !== key(saved)) app.settingsRev++;
       close();
     } catch (err) {
       app.toast(errorText(err));

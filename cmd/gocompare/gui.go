@@ -4,7 +4,10 @@ import (
 	"fmt"
 	"io"
 
+	"runtime"
+
 	"github.com/wailsapp/wails/v2"
+	"github.com/wailsapp/wails/v2/pkg/menu"
 	"github.com/wailsapp/wails/v2/pkg/options"
 	"github.com/wailsapp/wails/v2/pkg/options/assetserver"
 
@@ -33,14 +36,17 @@ func runGUI(paths []string, stderr io.Writer) int {
 	}
 
 	err = wails.Run(&options.App{
-		Title:       "gocompare",
-		Width:       1400,
-		Height:      900,
-		MinWidth:    720,
-		MinHeight:   420,
-		AssetServer: &assetserver.Options{Assets: frontend.Assets()},
-		OnStartup:   ui.OnStartup(app),
-		Bind:        []any{app},
+		Title:         "gocompare",
+		Width:         1400,
+		Height:        900,
+		MinWidth:      720,
+		MinHeight:     420,
+		AssetServer:   &assetserver.Options{Assets: frontend.Assets()},
+		OnStartup:     ui.OnStartup(app),
+		OnBeforeClose: ui.OnBeforeClose(app),
+		OnShutdown:    ui.OnShutdown(app),
+		Menu:          appMenu(),
+		Bind:          []any{app},
 		DragAndDrop: &options.DragAndDrop{
 			EnableFileDrop: true,
 			// Without this, dropping a file onto the window would navigate
@@ -54,4 +60,18 @@ func runGUI(paths []string, stderr io.Writer) int {
 		return exitError
 	}
 	return exitSame
+}
+
+// appMenu is the native menu. On macOS the Edit menu is what makes ⌘C, ⌘V,
+// ⌘X and ⌘A reach the web view, so text copy and paste work in the panes.
+// Other platforms get no menu bar; their shortcuts work without one.
+func appMenu() *menu.Menu {
+	if runtime.GOOS != "darwin" {
+		return nil
+	}
+	m := menu.NewMenu()
+	m.Append(menu.AppMenu())
+	m.Append(menu.EditMenu())
+	m.Append(menu.WindowMenu())
+	return m
 }

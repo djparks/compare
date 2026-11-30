@@ -46,7 +46,7 @@ func TestSaveAndLoad(t *testing.T) {
 
 func TestInvalidValuesAreNormalized(t *testing.T) {
 	s := Open(t.TempDir())
-	saved, err := s.SaveSettings(Settings{Theme: "neon", FontSize: 500, Algorithm: "magic", Intraline: "line", TabWidth: 0, Fallback: "EBCDIC"})
+	saved, err := s.SaveSettings(Settings{Theme: "neon", FontSize: 500, Algorithm: "magic", Intraline: "line", TabWidth: 0, Fallback: "EBCDIC", LineDetails: true, ContextLines: -1})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -125,5 +125,18 @@ func TestRecentConcurrent(t *testing.T) {
 	wg.Wait()
 	if list, err := s.Recent(); err != nil || len(list) != 20 {
 		t.Errorf("got %d entries, %v; want 20 (no lost updates)", len(list), err)
+	}
+}
+
+func TestViewOptions(t *testing.T) {
+	s := Open(t.TempDir())
+	st, _ := s.Settings()
+	if !st.LineDetails || st.ContextLines != 3 || st.WordWrap || st.ShowWhitespace {
+		t.Errorf("defaults: %+v", st)
+	}
+	st.WordWrap, st.ShowWhitespace, st.ContextLines = true, true, 500
+	saved, err := s.SaveSettings(st)
+	if err != nil || !saved.WordWrap || !saved.ShowWhitespace || saved.ContextLines != 3 {
+		t.Errorf("saved %+v, %v", saved, err)
 	}
 }

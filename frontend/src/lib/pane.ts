@@ -1,0 +1,236 @@
+// One CodeMirror pane of a text comparison: the editor, its undo history,
+// and the two decoration layers from align.ts, which are mapped through
+// edits so highlights stay roughly in place until the re-diff arrives.
+
+import { history, historyKeymap, defaultKeymap, indentLess, indentMore, insertTab, isolateHistory } from "@codemirror/commands";
+import { indentUnit } from "@codemirror/language";
+import { Compartment, EditorState, StateEffect, StateField, type ChangeSpec, type Extension } from "@codemirror/state";
+import {
+  Decoration,
+  type DecorationSet,
+  drawSelection,
+  EditorView,
+  highlightActiveLine,
+  highlightWhitespace,
+  keymap,
+  lineNumbers,
+} from "@codemirror/view";
+import type { Side } from "./edits";
+
+// Alt+↑/↓ navigate between differences here, so drop CodeMirror's "move
+// line" bindings for them.
+const editorKeymap = defaultKeymap.filter((b) => b.key !== "Alt-ArrowUp" && b.key !== "Alt-ArrowDown");
+
+export interface PaneConfig {
+  readOnly: boolean;
+  wrap: boolean;
+  whitespace: boolean;
+  tabWidth: number;
+}
+
+export interface PaneEvents {
+  /** The document changed (typing, paste, undo, copy from the other side). */
+  docChanged(side: Side): void;
+  /** The cursor moved (or the document changed under it). */
+  selection(side: Side): void;
+  focus(side: Side): void;
+  /** Heights, the viewport or scrolling changed: re-measure, redraw overlays. */
+  geometry(side: Side): void;
+  contextMenu(side: Side, e: MouseEvent, pos: number): void;
+}
+
+function decoLayer() {
+  const set = StateEffect.define<DecorationSet>();
+  const field = StateField.define<DecorationSet>({
+    create: () => Decoration.none,
+    update(value, tr) {
+      value = value.map(tr.changes);
+      for (const e of tr.effects) if (e.is(set)) value = e.value;
+      return value;
+    },
+    provide: (f) => EditorView.decorations.from(f),
+  });
+  return { set, field };
+}
+
+/** Indent unit for a file: a tab if any line starts with one, else spaces. */
+export function indentFor(lines: string[], tabWidth: number): string {
+  return lines.some((l) => l.startsWith("\t")) ? "\t" : " ".repeat(tabWidth);
+}
+
+export class Pane {
+  readonly view: EditorView;
+  /** Bumped on every document change, so stale diffs can be recognised. */
+  version = 0;
+  private readonly rowsLayer = decoLayer();
+  private readonly layoutLayer = decoLayer();
+  private readonly comp = {
+    readOnly: new Compartment(),
+    wrap: new Compartment(),
+    whitespace: new Compartment(),
+    tab: new Compartment(),
+  };
+  private indent = "    ";
+
+  constructor(
+    parent: HTMLElement,
+    readonly side: Side,
+    private readonly events: PaneEvents,
+    lines: string[],
+    config: PaneConfig,
+  ) {
+    this.view = new EditorView({ parent, state: this.state(lines, config) });
+    this.view.scrollDOM.addEventListener("scroll", () => this.events.geometry(this.side), { passive: true });
+  }
+
+  private configExt(c: PaneConfig) {
+    return {
+      readOnly: EditorState.readOnly.of(c.readOnly),
+      wrap: c.wrap ? EditorView.lineWrapping : [],
+      whitespace: c.whitespace ? highlightWhitespace() : [],
+      tab: [EditorState.tabSize.of(c.tabWidth), indentUnit.of(this.indent)],
+    };
+  }
+
+  private state(lines: string[], config: PaneConfig): EditorState {
+    this.indent = indentFor(lines, config.tabWidth);
+    const c = this.configExt(config);
+    const side = this.side;
+    const ext: Extension[] = [
+      lineNumbers(),
+      history(),
+      drawSelection(),
+      highlightActiveLine(),
+      keymap.of([{ key: "Tab", run: insertTab, shift: indentLess }, ...historyKeymap, ...editorKeymap]),
+      this.comp.readOnly.of(c.readOnly),
+      this.comp.wrap.of(c.wrap),
+      this.comp.whitespace.of(c.whitespace),
+      this.comp.tab.of(c.tab),
+      this.rowsLayer.field,
+      this.layoutLayer.field,
+      EditorView.scrollHandler.of((view, range) => this.scrollToHidden(view, range.head)),
+      EditorView.updateListener.of((u) => {
+        if (u.docChanged) {
+          this.version++;
+          this.events.docChanged(side);
+        }
+        if (u.selectionSet || u.docChanged) this.events.selection(side);
+        if (u.focusChanged && u.view.hasFocus) this.events.focus(side);
+        if (u.geometryChanged || u.viewportChanged || u.heightChanged) this.events.geometry(side);
+      }),
+      EditorView.domEventHandlers({
+        contextmenu: (e, view) => {
+          const pos = view.posAtCoords({ x: e.clientX, y: e.clientY });
+          if (pos === null) return false;
+          e.preventDefault();
+          this.events.contextMenu(side, e, pos);
+          return true;
+        },
+      }),
+    ];
+    return EditorState.create({ doc: lines.join("\n"), extensions: ext });
+  }
+
+  /**
+   * Scrolling the cursor into view when it is inside a section a view filter
+   * hides (say, after undoing an edit there): CodeMirror would compute an x
+   * position inside the collapsed block and jump far sideways. Instead,
+   * bring the collapsed bar into view vertically and leave x alone.
+   */
+  private scrollToHidden(view: EditorView, head: number): boolean {
+    let hidden: { from: number } | null = null;
+    view.state.field(this.layoutLayer.field).between(head, head, (from, to, deco) => {
+      if ((deco.spec as { block?: boolean }).block && to > from && from <= head && head <= to) {
+        hidden = { from };
+        return false;
+      }
+      return undefined;
+    });
+    if (!hidden) return false;
+    const block = view.lineBlockAt((hidden as { from: number }).from);
+    const sc = view.scrollDOM;
+    const top = block.top + view.documentPadding.top;
+    if (top < sc.scrollTop || top + block.height > sc.scrollTop + sc.clientHeight) {
+      sc.scrollTop = Math.max(0, top - sc.clientHeight / 3);
+    }
+    return true;
+  }
+
+  /** Replaces the document (a load or reload): a fresh undo history. */
+  setDoc(lines: string[], config: PaneConfig) {
+    const top = this.view.scrollDOM.scrollTop;
+    const left = this.view.scrollDOM.scrollLeft;
+    this.view.setState(this.state(lines, config));
+    this.version++;
+    this.view.scrollDOM.scrollTop = top;
+    this.view.scrollDOM.scrollLeft = left;
+  }
+
+  configure(config: PaneConfig) {
+    const c = this.configExt(config);
+    this.view.dispatch({
+      effects: [
+        this.comp.readOnly.reconfigure(c.readOnly),
+        this.comp.wrap.reconfigure(c.wrap),
+        this.comp.whitespace.reconfigure(c.whitespace),
+        this.comp.tab.reconfigure(c.tab),
+      ],
+    });
+  }
+
+  setRowDecorations(set: DecorationSet) {
+    this.view.dispatch({ effects: this.rowsLayer.set.of(set) });
+  }
+
+  setLayoutDecorations(set: DecorationSet) {
+    this.view.dispatch({ effects: this.layoutLayer.set.of(set) });
+  }
+
+  get readOnly(): boolean {
+    return this.view.state.readOnly;
+  }
+
+  /** Applies a change as one undo step of its own (copy, paste-replace). */
+  apply(change: ChangeSpec, userEvent = "input.copy") {
+    this.view.dispatch({ changes: change, userEvent, annotations: isolateHistory.of("full") });
+  }
+
+  /** The 1-based line under the cursor. */
+  cursorLine(): number {
+    const st = this.view.state;
+    return st.doc.lineAt(st.selection.main.head).number;
+  }
+
+  /** Puts the cursor at the start of a 1-based line, without scrolling. */
+  setCursorLine(num: number) {
+    const doc = this.view.state.doc;
+    if (num < 1 || num > doc.lines) return;
+    this.view.dispatch({ selection: { anchor: doc.line(num).from } });
+  }
+
+  indentMore() {
+    if (!this.readOnly) indentMore(this.view);
+  }
+  indentLess() {
+    if (!this.readOnly) indentLess(this.view);
+  }
+
+  selectedText(): string {
+    const st = this.view.state;
+    return st.selection.ranges.map((r) => st.sliceDoc(r.from, r.to)).join("\n");
+  }
+
+  /** Replaces the selection (paste). */
+  insert(text: string) {
+    if (this.readOnly) return;
+    this.view.dispatch(this.view.state.replaceSelection(text), { userEvent: "input.paste" });
+  }
+
+  text(): string {
+    return this.view.state.doc.toString();
+  }
+
+  destroy() {
+    this.view.destroy();
+  }
+}

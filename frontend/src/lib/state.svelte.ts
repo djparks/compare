@@ -5,11 +5,30 @@ import type { Settings, TabSpec } from "./types";
 
 export type Toast = { id: number; kind: "error" | "info"; text: string };
 
+/** A question shown in a modal dialog; resolves to the chosen button, or null if dismissed. */
+export interface Question {
+  title: string;
+  message: string;
+  buttons: string[];
+  /** The button Enter chooses. */
+  primary?: string;
+  /** A button styled as destructive. */
+  danger?: string;
+  resolve(choice: string | null): void;
+}
+
+/** Runs before a tab closes; resolves false to keep it open. */
+export type CloseGuard = () => Promise<boolean>;
+
 class AppState {
   tabs = $state<Tabs>(initialTabs());
   settings = $state<Settings | null>(null);
-  /** Bumped when settings change, so open comparisons reload. */
+  /** Bumped when compare settings change, so open comparisons re-diff. */
   settingsRev = $state(0);
+  /** Tabs with unsaved edits. */
+  dirty = $state<Record<number, boolean>>({});
+  question = $state<Question | null>(null);
+  private guards = new Map<number, CloseGuard>();
   settingsOpen = $state(false);
   toasts = $state<Toast[]>([]);
   homeLeft = $state("");
@@ -22,6 +41,38 @@ class AppState {
   }
   close(id: number) {
     this.tabs = closeTab(this.tabs, id);
+    this.guards.delete(id);
+    if (id in this.dirty) {
+      const { [id]: _, ...rest } = this.dirty;
+      this.dirty = rest;
+    }
+  }
+  /** Closes a tab after its guard agrees (e.g. unsaved edits were saved or discarded). */
+  async requestClose(id: number) {
+    const guard = this.guards.get(id);
+    if (guard && !(await guard())) return;
+    this.close(id);
+  }
+  setGuard(id: number, guard: CloseGuard | null) {
+    if (guard) this.guards.set(id, guard);
+    else this.guards.delete(id);
+  }
+  setDirty(id: number, dirty: boolean) {
+    if (!!this.dirty[id] !== dirty) this.dirty = { ...this.dirty, [id]: dirty };
+  }
+
+  /** Asks a question in a modal dialog. */
+  ask(q: Omit<Question, "resolve">): Promise<string | null> {
+    this.question?.resolve(null);
+    return new Promise((resolve) => {
+      this.question = {
+        ...q,
+        resolve: (c) => {
+          this.question = null;
+          resolve(c);
+        },
+      };
+    });
   }
   activate(id: number) {
     this.tabs = { ...this.tabs, active: id };

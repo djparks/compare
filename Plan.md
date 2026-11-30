@@ -241,6 +241,48 @@ Tags used in this revision:
     - Increase Indent / Decrease Indent
 16. Detect external file changes with `fsnotify` and prompt the user to reload. Handle editors that save by writing a temp file and renaming it over the original. *(expanded)*
 
+**Status (2026-11-29): implemented, unit-tested, and checked in the running app by Claude (Chrome against `wails dev`). Native-window checks pending (see the end of this list).**
+- **New Go packages:**
+  - `internal/editor`: `Doc`, one editable side. The frontend sends the whole text after edits.
+    - Line endings: unchanged lines keep their own terminator, even in mixed files, and the final-newline state is kept.
+    - Encoding/BOM and line-ending conversion.
+    - Atomic save (temp file + rename, keeps the mode, follows symlinks).
+  - `internal/watch`: fsnotify v1.9.0 (supports Go 1.17+), watching each file's *folder*, so rename-over saves are seen. Debounced.
+- **`internal/ui`:** open comparisons live in a registry (`TextView.ID`) with `Rediff`, `SaveText` (incl. save-as), `SetFormat`, `ReloadText` (one side or both, optionally "reopen as" an encoding), `LineDiff`, `CloseText`. A `file-changed` event fires for external changes only (content compared, so our own saves are silent). Quitting with unsaved edits asks first (`OnBeforeClose`). macOS gets an Edit menu so ⌘C/⌘V/⌘X reach the web view.
+- **Settings:** `wordWrap`, `showWhitespace`, `lineDetails`, `contextLines`. Only compare options trigger a re-diff (edits kept); look settings apply live.
+- **Frontend:** `lib/textpanes.ts` drives both panes. Pure, tested modules: `align.ts` (row styling plus a separate geometry layer), `filter.ts`, `edits.ts`, `overview.ts`.
+- **What each step became:**
+  1. CodeMirror virtualizes; line numbers, row colours.
+  2. Pixel scroll sync without wrap. With wrap, sync goes through the row at the top.
+  3. Overview map (canvas) with the viewport box; click or drag to jump.
+  4. First/prev/next/last (Shift+F7, F7, F8, Shift+F8) from the cursor row; "Difference 3 of 17".
+  5. Line details pane with character-level highlights (`LineDiff`).
+  6. and 13. All / Diffs / Same / Context (±N) collapse hidden sections into one-line bars on both sides. Minor counts ignored differences.
+  7. Centre strip ▶/◀ per visible hunk, ⌘⌥→/⌘⌥←, Copy All. Each copy is one undo step.
+  8. Editing with per-side undo/redo (CodeMirror history); 300 ms debounced re-diff, discarded if the text changed meanwhile; Save, Save As, dirty dot on the tab, save-before-close prompt.
+  9. Native cut/copy/paste, context-menu versions via the Wails clipboard, "Paste to Replace Side".
+  10. Swap, F5 reload (asks if dirty), per-side 🔒 read-only.
+  11. Word wrap: visible rows are measured and the shorter side padded, so wrapped rows line up.
+  12. Show whitespace; tab width from settings.
+  14. Info bar: modified, size, lines, format (disabled until Phase 7), encoding ("Save as" converts, "Reopen as" re-reads), line endings.
+  15. Context menu: Copy (Line/All) to Right/Left, indent, cut/copy/paste. Align With, Isolate and Replacement are shown but disabled (Phases 4 and 7).
+  16. External change banner per side (Reload / Ignore), including deletion.
+- **Tests:** Go: editor (round trips, mixed EOLs, conversion, failed-save safety, symlinks), watch (rename-over, debounce, stop), ui (edit/save/save-as/format/reload/events). Frontend: equal pane heights under every filter and with wrapped rows, copy edits against array splicing, filters, navigation, overview.
+- **Verified in the running app by Claude:**
+  - F8 / Shift+F8 navigation, "Difference n of N", line details with character highlights, the overview map.
+  - Diffs and Context filters: collapsed bars, both panes level.
+  - Copy via the centre strip, then ⌘Z restoring it (12 → 11 → 12 differences, the dirty state following).
+  - Word wrap: an edited line that wraps to 6 rows is padded to match its 7-row partner, and the next row stays level.
+  - Typing triggers a re-diff. Save writes the file (final newline kept, no temp file left). Our own save raises no banner; an outside edit does, and Reload picks it up.
+  - Context menu (Phase 4/7 items disabled), Increase Indent plus undo.
+  - Save-before-close prompt; Don't Save leaves the file untouched.
+  - CRLF→LF conversion from the info bar removes the line-ending-only differences. No console errors.
+- **Fixed during that check:**
+  - CodeMirror's active-line fill hid the row colour of the cursor's row.
+  - Undoing an edit inside a collapsed section scrolled the pane 3,600 px sideways. CodeMirror measured the cursor inside the collapsed block; a `scrollHandler` now scrolls to the bar vertically instead.
+  - The details pane said "(no line)" before any row was selected.
+- **Still to check in the native window (user):** ⌘C/⌘V/⌘X with the new Edit menu, the quit prompt with unsaved edits, and the Save As dialog.
+
 ## Phase 4: Align With and Isolate (Priority)
 
 These are the features that make the tool smart, so budget extra time for them.

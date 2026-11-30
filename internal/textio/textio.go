@@ -10,6 +10,7 @@ import (
 	"bytes"
 	"fmt"
 	"os"
+	"strings"
 	"time"
 	"unicode/utf8"
 
@@ -67,6 +68,9 @@ func (e Encoding) codec() encoding.Encoding {
 	}
 	return nil
 }
+
+// CanBOM reports whether the encoding has a byte order mark.
+func (e Encoding) CanBOM() bool { return e.bom() != nil }
 
 func (e Encoding) bom() []byte {
 	switch e {
@@ -163,6 +167,13 @@ type Options struct {
 	// Fallback is used when a file has no BOM, isn't valid UTF-8 and doesn't
 	// look like UTF-16. The zero value is UTF8, which means Windows-1252.
 	Fallback Encoding
+
+	// Force, when set, skips detection and decodes with Encoding (a BOM
+	// for that encoding is still recognized and stripped). Binary
+	// detection is skipped too: the caller asked for text. This is
+	// "reopen with encoding" for a file that was detected wrongly.
+	Force    bool
+	Encoding Encoding
 }
 
 // Load reads and decodes the file at path with default options.
@@ -192,6 +203,12 @@ func LoadWith(path string, opts Options) (*File, error) {
 func Decode(data []byte, opts Options) (*File, error) {
 	f := &File{Data: data}
 	enc, bomLen, ok := detect(data, opts.Fallback)
+	if opts.Force {
+		enc, bomLen, ok = opts.Encoding, 0, true
+		if bom := enc.bom(); bom != nil && bytes.HasPrefix(data, bom) {
+			bomLen = len(bom)
+		}
+	}
 	if !ok {
 		f.Binary = true
 		return f, nil
@@ -208,6 +225,11 @@ func Decode(data []byte, opts Options) (*File, error) {
 		text = string(b)
 	} else {
 		text = string(body)
+		if opts.Force && !utf8.ValidString(text) {
+			// Show and save what was decoded, not bytes the frontend
+			// (JSON) would replace behind our back.
+			text = strings.ToValidUTF8(text, "\uFFFD")
+		}
 	}
 	f.Lines, f.EOLs = SplitLines(text)
 	return f, nil

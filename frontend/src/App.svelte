@@ -10,6 +10,7 @@
   import TabBar from "./components/TabBar.svelte";
   import TextCompare from "./components/TextCompare.svelte";
   import Toasts from "./components/Toasts.svelte";
+  import QuestionDialog from "./components/QuestionDialog.svelte";
 
   onMount(() => {
     void start();
@@ -64,7 +65,7 @@
     const mod = e.metaKey || e.ctrlKey;
     if (mod && e.key.toLowerCase() === "w") {
       e.preventDefault();
-      app.close(app.tabs.active);
+      void app.requestClose(app.tabs.active);
     } else if (e.ctrlKey && e.key === "Tab") {
       e.preventDefault();
       app.cycle(e.shiftKey ? -1 : 1);
@@ -97,6 +98,9 @@
 
 {#if app.settingsOpen && app.settings}
   <SettingsDialog />
+{/if}
+{#if app.question}
+  <QuestionDialog q={app.question} />
 {/if}
 <Toasts />
 

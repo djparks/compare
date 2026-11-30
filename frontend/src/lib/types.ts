@@ -37,6 +37,10 @@ export interface Settings {
   algorithm: "histogram" | "myers";
   intraline: "word" | "char" | "none";
   fallbackEncoding: "Windows-1252" | "ISO-8859-1";
+  wordWrap: boolean;
+  showWhitespace: boolean;
+  lineDetails: boolean;
+  contextLines: number;
 }
 
 export interface Recent {
@@ -74,16 +78,48 @@ export interface RowSpans {
   right?: [number, number][];
 }
 
-export interface TextView {
+/** [startRow, endRow, unimportant 0|1], end exclusive. */
+export type Hunk = [number, number, number];
+
+export interface DiffData {
+  rows: Row[];
+  spans: RowSpans[];
+  hunks: Hunk[];
+  identical: boolean;
+  algorithm: string;
+  diffMillis: number;
+  leftDirty: boolean;
+  rightDirty: boolean;
+}
+
+export interface TextView extends DiffData {
+  /** Comparison id for later calls; 0 for binary files (not editable). */
+  id: number;
   left: FileInfo;
   right: FileInfo;
   leftLines: string[];
   rightLines: string[];
-  rows: Row[];
-  spans: RowSpans[];
-  /** [startRow, endRow, unimportant 0|1], end exclusive. */
-  hunks: [number, number, number][];
-  identical: boolean;
-  algorithm: string;
-  diffMillis: number;
+}
+
+export type SideName = "left" | "right";
+
+export interface SaveResult {
+  info: FileInfo;
+  dirty: boolean;
+}
+
+export interface FormatChange extends SaveResult {
+  diff: DiffData;
+}
+
+/** The "file-changed" event. */
+export interface FileChange {
+  id: number;
+  side: SideName;
+  deleted: boolean;
+}
+
+export interface LineSpans {
+  left: [number, number][];
+  right: [number, number][];
 }
