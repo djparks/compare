@@ -1,0 +1,11 @@
+{
+  "version": 1,
+  "folders": [
+    {
+      "left": "/work/L",
+      "right": "/work/R",
+      "used": "2026-11-29T11:00:00Z",
+      "pairs": [{"left": "d/foo_v1.txt", "right": "d/foo_v2.txt"}]
+    }
+  ]
+}

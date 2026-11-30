@@ -17,7 +17,6 @@ import (
 
 	"compare/internal/fsx"
 	"compare/internal/rules"
-	"compare/internal/session"
 	"compare/internal/settings"
 	"compare/internal/textio"
 )
@@ -25,6 +24,13 @@ import (
 // folderCompare is an open folder comparison (or sync).
 type folderCompare struct {
 	left, right string
+	kind        settings.Kind
+	// session is the named session it's bound to ("" for the pair's
+	// auto-saved session); filter (folder) and sync (sync) are view state
+	// kept there.
+	session string
+	filter  string
+	sync    *SyncChoices
 	// mu is held while the comparison scans or runs operations.
 	mu   sync.Mutex
 	opts fsx.Options
@@ -76,32 +82,76 @@ type FolderProgress struct {
 // FolderProgressEvent is the name of the event carrying FolderProgress.
 const FolderProgressEvent = "folder-progress"
 
+// FolderOpen is the result of OpenFolder: the comparison's id and the
+// state its session restores.
+type FolderOpen struct {
+	ID int `json:"id"`
+	// Session is the named session it's bound to (nil when auto-saved).
+	Session *SessionInfo `json:"session,omitempty"`
+	// Filter is the folder tree filter to show ("" for the default).
+	Filter string `json:"filter"`
+	// Sync is a sync's saved choices (nil when none are saved).
+	Sync *SyncChoices `json:"sync,omitempty"`
+	// Options are the folder compare options it will scan with.
+	Options fsx.Options `json:"options"`
+	Notice  string      `json:"notice,omitempty"`
+}
+
 // OpenFolder registers a folder comparison (kind "folder") or sync ("sync")
-// and records it in the recent list. Call ScanFolder to compare.
-func (a *App) OpenFolder(left, right string, kind settings.Kind) (int, error) {
+// and records it in the recent list; call ScanFolder to compare.
+// sessionID, when not "", is a named session to restore and keep up to
+// date; otherwise the pair's auto-saved session is used.
+func (a *App) OpenFolder(left, right string, kind settings.Kind, sessionID string) (*FolderOpen, error) {
 	k, err := a.Classify(left, right)
 	if err != nil {
-		return 0, err
+		return nil, err
 	}
 	if k != settings.Folder {
-		return 0, errors.New("choose two folders")
+		return nil, errors.New("choose two folders")
 	}
 	if kind != settings.Sync {
 		kind = settings.Folder
 	}
 	st, _ := a.store.Settings()
-	fc := &folderCompare{left: left, right: right, opts: st.Folder}
-	if pairs, err := a.sessions.LoadFolderPairs(left, right); err == nil {
-		for _, p := range pairs {
-			fc.opts.Align = append(fc.opts.Align, fsx.Pair{Left: p.Left, Right: p.Right})
+	fc := &folderCompare{left: left, right: right, kind: kind, opts: st.Folder, session: sessionID}
+	x, swapped, found, notice := a.findSession(string(kind), left, right, sessionID)
+	if notice != "" || !found || x.Name == "" {
+		fc.session = ""
+	}
+	restore := func(o *fsx.Options) {
+		if o == nil {
+			return
+		}
+		fc.opts = *o
+		if swapped {
+			fc.opts.Align = swapPairs(fc.opts.Align)
+		}
+		fc.opts.Normalize()
+	}
+	if found {
+		switch {
+		case kind == settings.Folder && x.Folder != nil:
+			restore(x.Folder.Options)
+			fc.filter = x.Folder.Filter
+		case kind == settings.Sync && x.Sync != nil:
+			restore(x.Sync.Options)
+			fc.sync = &SyncChoices{Mode: x.Sync.Mode, SyncOptions: x.Sync.SyncOptions, ApplyOptions: x.Sync.ApplyOptions}
+			if swapped {
+				fc.sync.Mode = swapMode(fc.sync.Mode)
+			}
 		}
 	}
 	a.addRecent(kind, left, right)
 	a.mu.Lock()
-	defer a.mu.Unlock()
 	a.nextID++
-	a.folders[a.nextID] = fc
-	return a.nextID, nil
+	id := a.nextID
+	a.folders[id] = fc
+	a.mu.Unlock()
+	res := &FolderOpen{ID: id, Filter: fc.filter, Sync: fc.sync, Options: fc.opts, Notice: notice}
+	if fc.session != "" {
+		res.Session = namedInfo(x)
+	}
+	return res, nil
 }
 
 func (a *App) folder(id int) (*folderCompare, error) {
@@ -180,6 +230,8 @@ func (a *App) ScanFolder(id int, opts *fsx.Options) (*FolderView, error) {
 		align := fc.opts.Align
 		fc.opts = *opts
 		fc.opts.Align = align // pairs are changed with FolderAlign
+		fc.opts.Normalize()
+		_, _ = a.saveFolderState(fc) // best effort
 	}
 	st, _ := a.store.Settings()
 	o := fc.opts
@@ -504,7 +556,7 @@ func (a *App) FolderRename(id int, side, key, name string) (*FolderView, error) 
 	}
 	if changed {
 		r.SetAlign(fc.opts.Align)
-		a.saveFolderPairs(fc)
+		_, _ = a.saveFolderState(fc)
 	}
 	parentKey := e.Parent().Key
 	ctx, done := fc.begin()
@@ -666,16 +718,8 @@ func (a *App) FolderUnalign(id int, key string) (*FolderView, error) {
 // applyAlign saves the alignments and redoes the folder they affect.
 func (a *App) applyAlign(id int, fc *folderCompare, parentKey string) (*FolderView, error) {
 	fc.res.SetAlign(fc.opts.Align)
-	a.saveFolderPairs(fc)
+	_, _ = a.saveFolderState(fc)
 	return a.rescan(id, fc, []string{parentKey})
-}
-
-func (a *App) saveFolderPairs(fc *folderCompare) {
-	pairs := make([]session.FolderPair, len(fc.opts.Align))
-	for i, p := range fc.opts.Align {
-		pairs[i] = session.FolderPair{Left: p.Left, Right: p.Right}
-	}
-	_ = a.sessions.SaveFolderPairs(fc.left, fc.right, pairs) // best effort
 }
 
 // closeFolders forgets every folder comparison.

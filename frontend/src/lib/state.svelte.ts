@@ -1,6 +1,6 @@
 // Shared app state (Svelte 5 runes).
 
-import { closeTab, cycleTab, initialTabs, openTab, updateTab, type Tabs } from "./tabs";
+import { bindTab, closeTab, cycleTab, initialTabs, openTab, updateTab, type Tabs } from "./tabs";
 import type { Settings, TabSpec } from "./types";
 
 export type Toast = { id: number; kind: "error" | "info"; text: string };
@@ -102,6 +102,10 @@ class AppState {
   }
   cycle(delta: number) {
     this.tabs = cycleTab(this.tabs, delta);
+  }
+  /** Binds a tab to a named session, or unbinds it (null). */
+  bind(id: number, session: { id: string; name: string } | null) {
+    this.tabs = bindTab(this.tabs, id, session);
   }
   update(id: number, left: string, right: string) {
     this.tabs = updateTab(this.tabs, id, left, right);

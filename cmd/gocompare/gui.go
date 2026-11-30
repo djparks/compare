@@ -17,8 +17,8 @@ import (
 )
 
 // runGUI opens the desktop app. paths holds zero, one or two paths from the
-// command line.
-func runGUI(paths []string, stderr io.Writer) int {
+// command line; session, when not "", names a saved session to open.
+func runGUI(paths []string, session string, stderr io.Writer) int {
 	if !frontend.Built() && !generatingBindings {
 		fmt.Fprintln(stderr, "gocompare: this binary was built without the GUI frontend.\n"+
 			"Build it with \"make gui\" (or run \"make gui-dev\"), or use \"gocompare diff\" for the command line.")
@@ -31,6 +31,7 @@ func runGUI(paths []string, stderr io.Writer) int {
 	}
 	store := settings.Open(dir)
 	app := ui.New(store, paths, version)
+	app.SetSession(session)
 	if _, err := store.Settings(); err != nil {
 		app.SetWarning(fmt.Sprintf("Your settings file couldn't be read, so defaults are in use: %v", err))
 	}

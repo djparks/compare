@@ -36,6 +36,12 @@ type textCompare struct {
 	// orig holds a converted side's original bytes, to tell its own changes
 	// on disk from ours.
 	orig [2][]byte
+	// session is the named session this comparison is bound to ("" for the
+	// pair's auto-saved session); filter and minor are the view state kept
+	// there.
+	session string
+	filter  string
+	minor   bool
 }
 
 // readOriginals keeps the original bytes of converted sides.
@@ -94,8 +100,10 @@ func (a *App) compare(id int) (*textCompare, error) {
 
 // CompareText loads and compares two files with the saved settings, and
 // records the pair in the recent list. Text comparisons stay open (for
-// editing and saving) until CloseText.
-func (a *App) CompareText(left, right string) (*TextView, error) {
+// editing and saving) until CloseText. sessionID, when not "", is a named
+// session to restore and keep up to date; otherwise the pair's auto-saved
+// session is used.
+func (a *App) CompareText(left, right, sessionID string) (*TextView, error) {
 	st, _ := a.store.Settings()
 	ld, rd, conv, err := loadPair(left, right, st)
 	if err != nil {
@@ -106,15 +114,20 @@ func (a *App) CompareText(left, right string) (*TextView, error) {
 		v, _, _, err := binaryView(left, right, st, nil)
 		return v, err // binary: nothing to edit
 	}
-	c := &textCompare{docs: [2]*editor.Doc{ld, rd}, conv: conv}
+	c := &textCompare{docs: [2]*editor.Doc{ld, rd}, conv: conv, session: sessionID}
 	c.readOriginals()
-	// Restore the pair's alignments, isolations and rules from last time.
-	notice := ""
-	if stored, swapped, err := a.sessions.Load(left, right); err == nil && !stored.IsZero() {
+	// Restore the session: alignments, isolations, rules and view.
+	x, swapped, found, notice := a.findSession(session.Text, left, right, sessionID)
+	if notice != "" || !found || x.Name == "" {
+		c.session = ""
+	}
+	if found && x.Text != nil {
+		stored := x.Text.Constraints
 		cons, dropped := resolveConstraints(stored, ld.Lines(), rd.Lines(), swapped)
 		c.cons = cons
 		c.rules = storedRules(stored, swapped, st)
-		notice = droppedNotice(dropped, "from last time couldn't be found in the files")
+		c.filter, c.minor = x.Text.Filter, x.Text.Minor
+		notice = join(notice, droppedNotice(dropped, "from last time couldn't be found in the files"))
 	}
 	v, err := textView(ld, rd, st, c.cons, c.rules)
 	if err != nil {
@@ -122,6 +135,10 @@ func (a *App) CompareText(left, right string) (*TextView, error) {
 	}
 	v.Notice = notice
 	v.Left, v.Right = c.info(0), c.info(1)
+	v.Filter, v.Minor = c.filter, c.minor
+	if c.session != "" {
+		v.Session = namedInfo(x)
+	}
 	a.mu.Lock()
 	a.nextID++
 	v.ID = a.nextID
@@ -233,13 +250,23 @@ func (a *App) Rediff(id int, edit TextEdit) (*DiffData, error) {
 	return d, nil
 }
 
-// remember stores c's constraints for its pair of files. c.mu must be held.
-// Storing is best effort: failing to remember shouldn't fail an edit.
-func (a *App) remember(c *textCompare) {
+// remember writes c's state (alignments, isolations, rules, view) to its
+// session and returns the session. c.mu must be held. Callers that don't
+// need the session ignore errors: failing to remember shouldn't fail an
+// edit.
+func (a *App) remember(c *textCompare) (session.Session, error) {
 	l, r := c.docs[0], c.docs[1]
 	sc := c.cons.refs(l.Lines(), r.Lines())
 	sc.Replacements, sc.FileType = c.rules.Replacements, c.rules.FileType
-	_ = a.sessions.Save(l.Path(), r.Path(), sc)
+	fill := func(x *session.Session) {
+		x.Text = &session.TextState{Constraints: sc, Filter: c.filter, Minor: c.minor}
+	}
+	x, err := a.sessions.Update(c.session, session.Text, l.Path(), r.Path(), fill)
+	if errors.Is(err, session.ErrNotFound) && c.session != "" {
+		c.session = "" // the named session was deleted: keep the pair's state
+		x, err = a.sessions.Update("", session.Text, l.Path(), r.Path(), fill)
+	}
+	return x, err
 }
 
 // SaveResult describes a side after saving or a format change.

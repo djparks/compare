@@ -25,7 +25,7 @@ func TestGibberishIsolateGolden(t *testing.T) {
 	left := write(t, dir, "l.txt", "Gibberish\n1\n2\n3\n4\n")
 	right := write(t, dir, "r.txt", "Gibberish\n1\n2\n5\n4\n")
 	a := newApp(t)
-	v, err := a.CompareText(left, right)
+	v, err := a.CompareText(left, right, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -59,7 +59,7 @@ func TestIsolateInBigHunkRepairs(t *testing.T) {
 	left := write(t, dir, "l", "a\nx1\nx2\nx3\nz\n")
 	right := write(t, dir, "r", "a\ny1\ny2\ny3\nz\n")
 	a := newApp(t)
-	v, _ := a.CompareText(left, right)
+	v, _ := a.CompareText(left, right, "")
 	d, err := a.Rediff(v.ID, TextEdit{Constraints: cset(nil, iso("left", 2, 2))})
 	if err != nil {
 		t.Fatal(err)
@@ -76,7 +76,7 @@ func TestAlignWithSingleAndBlock(t *testing.T) {
 	left := write(t, dir, "l", "head\nfoo()\nbar()\ntail\n")
 	right := write(t, dir, "r", "head\nbar()\nnew\nfoo()\ntail\n")
 	a := newApp(t)
-	v, _ := a.CompareText(left, right)
+	v, _ := a.CompareText(left, right, "")
 	// Align left "foo()" (2) with right "foo()" (4).
 	d, err := a.Rediff(v.ID, TextEdit{Constraints: cset([]AnchorSpec{anc(2, 2, 4, 4)})})
 	if err != nil {
@@ -132,11 +132,11 @@ func TestConstraintsRemembered(t *testing.T) {
 	left := write(t, dir, "l.txt", "Gibberish\n1\n2\n3\n4\n")
 	right := write(t, dir, "r.txt", "Gibberish\n1\n2\n5\n4\n")
 	a := newApp(t)
-	v, _ := a.CompareText(left, right)
+	v, _ := a.CompareText(left, right, "")
 	a.Rediff(v.ID, TextEdit{Constraints: cset([]AnchorSpec{anc(1, 1, 1, 1)}, iso("left", 4, 4))})
 	a.CloseText(v.ID)
 
-	v, err := a.CompareText(left, right)
+	v, err := a.CompareText(left, right, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -147,7 +147,7 @@ func TestConstraintsRemembered(t *testing.T) {
 	a.CloseText(v.ID)
 
 	// Swapped, the sides swap too.
-	v, _ = a.CompareText(right, left)
+	v, _ = a.CompareText(right, left, "")
 	if !reflect.DeepEqual(v.Constraints.Isolations, []IsolationSpec{iso("right", 4, 4)}) {
 		t.Errorf("swapped: %+v", v.Constraints)
 	}
@@ -155,7 +155,7 @@ func TestConstraintsRemembered(t *testing.T) {
 
 	// Lines inserted above elsewhere: the isolation follows "3".
 	os.WriteFile(left, []byte("new\nlines\nGibberish\n1\n2\n3\n4\n"), 0o644)
-	v, _ = a.CompareText(left, right)
+	v, _ = a.CompareText(left, right, "")
 	if !reflect.DeepEqual(v.Constraints.Isolations, []IsolationSpec{iso("left", 6, 6)}) {
 		t.Errorf("after insert: %+v", v.Constraints)
 	}

@@ -11,6 +11,8 @@ import (
 	"testing"
 
 	"compare/frontend"
+	"compare/internal/session"
+	"compare/internal/settings"
 )
 
 var update = flag.Bool("update", false, "rewrite golden files in testdata")
@@ -150,8 +152,9 @@ func stripTimestamps(s string) string {
 func TestGUIRouting(t *testing.T) {
 	var got []string
 	called := false
-	launchGUI = func(paths []string, _ io.Writer) int {
-		called, got = true, paths
+	var gotSession string
+	launchGUI = func(paths []string, session string, _ io.Writer) int {
+		called, got, gotSession = true, paths, session
 		return exitSame
 	}
 	defer func() { launchGUI = runGUI }()
@@ -171,6 +174,41 @@ func TestGUIRouting(t *testing.T) {
 			t.Errorf("run(%q): code %d, GUI called %v with %q", tt.args, code, called, got)
 		}
 	}
+	// --session opens a saved session, in any of three spellings.
+	for _, args := range [][]string{{"--session", "Nightly"}, {"-session", "Nightly"}, {"--session=Nightly"}} {
+		called, gotSession = false, ""
+		var out bytes.Buffer
+		if code := run(args, &out, &out); code != exitSame || !called || gotSession != "Nightly" {
+			t.Errorf("run(%q): code %d, session %q", args, code, gotSession)
+		}
+	}
+	for _, args := range [][]string{{"--session"}, {"--session="}, {"--session", "x", "a.txt"}} {
+		called = false
+		var out bytes.Buffer
+		if code := run(args, &out, &out); code != exitError || called {
+			t.Errorf("run(%q): code %d, called %v", args, code, called)
+		}
+	}
+}
+
+func TestSessionsCommand(t *testing.T) {
+	dir := t.TempDir()
+	sessionDir = func() (string, error) { return dir, nil }
+	defer func() { sessionDir = settings.DefaultDir }()
+	var out bytes.Buffer
+	if code := run([]string{"sessions"}, &out, &out); code != exitSame || !strings.Contains(out.String(), "No saved sessions") {
+		t.Errorf("empty: %d %q", code, out.String())
+	}
+	s := session.Open(dir)
+	s.Create("text", "/a/x.go", "/b/x.go", "Review", "Work")
+	out.Reset()
+	if code := run([]string{"sessions"}, &out, &out); code != exitSame || !strings.Contains(out.String(), "Review") || !strings.Contains(out.String(), "/b/x.go") {
+		t.Errorf("list: %d %q", code, out.String())
+	}
+	os.WriteFile(filepath.Join(dir, "sessions.json"), []byte("{bad"), 0o644)
+	if code := run([]string{"sessions"}, &out, &out); code != exitError {
+		t.Errorf("corrupt file: %d", code)
+	}
 }
 
 // A binary built without the frontend says how to fix it instead of
@@ -180,7 +218,7 @@ func TestGUIWithoutFrontend(t *testing.T) {
 		t.Skip("frontend/dist is built")
 	}
 	var out bytes.Buffer
-	if code := runGUI(nil, &out); code != exitError || !strings.Contains(out.String(), "make gui") {
+	if code := runGUI(nil, "", &out); code != exitError || !strings.Contains(out.String(), "make gui") {
 		t.Errorf("code %d, output %q", code, out.String())
 	}
 }

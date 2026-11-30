@@ -63,7 +63,7 @@ func TestInitial(t *testing.T) {
 		t.Errorf("one arg: %+v", st)
 	}
 	st := newApp(t, f1, f2).Initial()
-	if want := []TabSpec{{settings.Text, f1, f2}}; !reflect.DeepEqual(st.Tabs, want) || st.Warning != "" {
+	if want := []TabSpec{{Kind: settings.Text, Left: f1, Right: f2}}; !reflect.DeepEqual(st.Tabs, want) || st.Warning != "" {
 		t.Errorf("two files: %+v", st)
 	}
 	if st := newApp(t, f1, filepath.Join(dir, "missing")).Initial(); len(st.Tabs) != 0 || !strings.Contains(st.Warning, "right") {
@@ -89,7 +89,7 @@ func TestCompareTextView(t *testing.T) {
 	left := write(t, dir, "l.txt", "Gibberish\n1\n2\n3\n4\nsame\n")
 	right := write(t, dir, "r.txt", "Gibberish\n1\n2\n5\n4\nsame\nadded\n")
 	a := newApp(t)
-	v, err := a.CompareText(left, right)
+	v, err := a.CompareText(left, right, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -124,7 +124,7 @@ func TestCompareUsesSettings(t *testing.T) {
 	if _, err := a.SaveSettings(st); err != nil {
 		t.Fatal(err)
 	}
-	v, err := a.CompareText(left, right)
+	v, err := a.CompareText(left, right, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -137,14 +137,14 @@ func TestCompareBinaryAndErrors(t *testing.T) {
 	dir := t.TempDir()
 	b1, b2 := write(t, dir, "b1", "x\x00y"), write(t, dir, "b2", "x\x00y")
 	a := newApp(t)
-	v, err := a.CompareText(b1, b2)
+	v, err := a.CompareText(b1, b2, "")
 	if err != nil || !v.Left.Binary || !v.Identical || len(v.Rows) != 0 {
 		t.Errorf("binary: %+v, %v", v, err)
 	}
-	if _, err := a.CompareText(b1, filepath.Join(dir, "missing")); err == nil || !strings.Contains(err.Error(), "right: "+filepath.Join(dir, "missing")+" doesn't exist") {
+	if _, err := a.CompareText(b1, filepath.Join(dir, "missing"), ""); err == nil || !strings.Contains(err.Error(), "right: "+filepath.Join(dir, "missing")+" doesn't exist") {
 		t.Errorf("missing file: %v", err)
 	}
-	if _, err := a.CompareText(dir, b1); err == nil || !strings.Contains(err.Error(), "left: "+dir+" is a folder") {
+	if _, err := a.CompareText(dir, b1, ""); err == nil || !strings.Contains(err.Error(), "left: "+dir+" is a folder") {
 		t.Errorf("folder: %v", err)
 	}
 }
@@ -175,7 +175,7 @@ func TestRecentAndSettingsMethods(t *testing.T) {
 	d1, d2 := filepath.Join(dir, "x"), filepath.Join(dir, "y")
 	os.Mkdir(d1, 0o755)
 	os.Mkdir(d2, 0o755)
-	if _, err := a.OpenFolder(d1, d2, settings.Folder); err != nil {
+	if _, err := a.OpenFolder(d1, d2, settings.Folder, ""); err != nil {
 		t.Fatal(err)
 	}
 	if r := a.Recent(); len(r) != 1 || r[0].Kind != settings.Folder {

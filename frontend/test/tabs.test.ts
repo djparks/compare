@@ -95,3 +95,24 @@ describe("paths", () => {
     expect(shortenPath("C:\\Users\\me\\very\\long\\windows\\path\\here", 20)).toBe("…\\windows\\path\\here");
   });
 });
+
+describe("sessions in tabs", () => {
+  it("dedupes by session, titles by name, binds and unbinds", async () => {
+    const { bindTab, openTab, initialTabs, tabTitle } = await import("../src/lib/tabs");
+    let t = openTab(initialTabs(), { kind: "text", left: "/a", right: "/b", session: "s1", title: "Review" });
+    // The same paths without a session focus that tab (one tab per pair).
+    t = openTab(t, { kind: "text", left: "/a", right: "/b" });
+    expect(t.list).toHaveLength(2);
+    t = openTab(t, { kind: "text", left: "/c", right: "/d" });
+    // The session's tab is found by session even after its paths changed.
+    t = openTab(t, { kind: "text", left: "/x", right: "/y", session: "s1", title: "Review" });
+    expect(t.list).toHaveLength(3);
+    expect(t.active).toBe(1);
+    expect(tabTitle(t.list[1]!)).toBe("Review");
+    t = bindTab(t, 2, { id: "s2", name: "Other" });
+    expect(tabTitle(t.list[2]!)).toBe("Other");
+    t = bindTab(t, 2, null);
+    expect(tabTitle(t.list[2]!)).toBe("c ↔ d");
+    expect(tabTitle({ id: 9, kind: "sync", left: "/p", right: "/q", title: "Backup" })).toBe("Sync: Backup");
+  });
+});

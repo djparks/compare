@@ -587,6 +587,42 @@ These are the features that make the tool smart, so budget extra time for them.
 
 > **Note:** Sessions are listed after Folder Compare, but the schema is shared by every phase. Consider starting a minimal session (paths + options) in Phase 2 and extending it each phase.
 
+**Status (2026-11-30): implemented and tested (Go and frontend), and the GUI build passes. Not yet checked in the running app: `wails dev` exits after Go rebuilds, and the sandbox can't restart it.**
+- **Model:** every open comparison is bound to a session record in `sessions.json` (settings folder).
+  - **Auto-saved (unnamed):** one per kind and pair of paths, found the other way round too. It's restored whenever that pair is opened, and its state is written as it changes. This replaces Phases 4–7's `constraints.json` and `folders.json`.
+  - **Named:** made with "Save Session…". From then on the tab writes to the named session, and its pair's auto-saved session stays as it was.
+- **What each step became:**
+  1. **Schema** (`internal/session`): `Session{id, name, group, kind, left, right, created, modified}` plus one state block per kind.
+     - `text`: alignments, isolations, replacements, file type, view filter, Minor.
+     - `folder`: compare options (including Align With pairs) and the tree filter.
+     - `sync`: mode, sync and apply options, and compare options.
+     - Lines are still stored by content plus context, so alignments survive edits.
+  2. **Session manager:**
+     - Save Session… / Save As… in the status bar of the text, folder and sync tabs, with a name and an optional group (existing groups are suggested). Names are unique, ignoring case.
+     - Home lists the sessions by group: open, ✎ rename or move to a group, × delete (with confirmation). Recent stays as it was.
+     - A tab bound to a named session shows the session's name as its title and "Session: name" in the status bar.
+  3. **Auto-save:** reopening a pair restores the text view filter and Minor, the folder options and filter, and the sync choices, in addition to the earlier alignments and rules.
+     - Opened the other way round, the state is swapped too: alignments, replacements, folder Align With pairs, and the sync *direction* (mirror-right becomes mirror-left).
+     - Unnamed sessions are capped at 200 (least recently used dropped). Named sessions are never dropped.
+  4. **Command line:**
+     - `gocompare --session NAME` (also `-session` and `--session=NAME`) opens the app with that session (by name, ignoring case, or by id). An unknown name opens Home with a warning.
+     - `gocompare sessions` lists the saved sessions.
+  5. **Versions and migration:** `sessions.json` has `version: 1`.
+     - A file from a newer gocompare is refused, not overwritten. A file that can't be read is never overwritten either, because named sessions would be lost.
+     - Version 0 (the old per-pair files) migrates on first use with stable ids. The old files are left in place.
+     - Golden tests cover both: `testdata/v0` (old files → migrated sessions) and `testdata/v1` (reads and writes back byte for byte).
+     - Future versions add an entry to `upgrades`, plus a golden file.
+- **Decisions:**
+  - A named session is opened by its id, so it follows its paths: changing a side's path, or swapping, updates the session.
+  - Opening a pair that's already open in a session's tab focuses that tab (one tab per pair).
+  - Deleting a session that a tab is using: the tab carries on with the pair's auto-saved session.
+  - Global settings (compare options, algorithm) stay global. A session overrides what's per comparison: the file type, replacements, the folder options.
+- **Tests:**
+  - `session`: migration and v1 golden files, newer and corrupt files, auto-saved sessions (swapped, kinds kept apart, other state kept), named sessions (save as, unique names, rename, delete, a deleted session not recreated), and the cap with concurrency.
+  - `ui`: auto-save of the text view; named text sessions (binding, auto-saved session untouched, reopening, rename, delete then fallback, the "no longer exists" notice); folder and sync sessions (options, filter, swapped direction); `--session` at startup.
+  - CLI: the three `--session` spellings and their errors, and `gocompare sessions`.
+  - Frontend: tab dedupe, titles and binding.
+
 ## Phase 9: Optional Extras (Edit This List)
 
 - Syntax highlighting (chroma on the Go side, or CodeMirror language modes on the frontend).
@@ -618,8 +654,8 @@ These are the features that make the tool smart, so budget extra time for them.
 | M0 ✅ | Phase 0 | CLI diff working; Wails rendering spike validated (done 2026-11-29) |
 | M1 ✅ | Phases 1–3 | Usable file diff and editor in a tabbed app (done 2026-11-29) |
 | M2 | Phase 4 | Align With and Isolate working |
-| M3 | Phases 5–6 + minimal Phase 8 | Folder compare, sync, and sessions (5–6 done 2026-11-29; the per-pair memory of alignments and rules stands in for minimal sessions) |
-| M4 | Phase 7 + rest of Phase 8 | Rules, unimportant differences, and full sessions |
+| M3 | Phases 5–6 + minimal Phase 8 | Folder compare, sync, and sessions (5–6 done 2026-11-29; Phase 8 done 2026-11-30) |
+| M4 | Phase 7 + rest of Phase 8 | Rules, unimportant differences, and full sessions (done 2026-11-30, pending the in-app check of Phase 8) |
 | M5 | Phases 9–10 | Extras and release |
 
 ## Risks

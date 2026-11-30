@@ -44,7 +44,7 @@ func BenchmarkRediff(b *testing.B) {
 			writeB(b, left, lb.String())
 			writeB(b, right, rb.String())
 			a := New(openStore(b), nil, "bench")
-			v, err := a.CompareText(left, right)
+			v, err := a.CompareText(left, right, "")
 			if err != nil {
 				b.Fatal(err)
 			}

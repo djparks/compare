@@ -5,12 +5,22 @@
   import { dirName, relativeTime, shortenPath } from "../lib/format";
   import { baseName } from "../lib/tabs";
   import { app, errorText } from "../lib/state.svelte";
-  import type { Kind, Recent } from "../lib/types";
+  import type { Kind, Recent, SessionInfo } from "../lib/types";
   import PathPicker from "./PathPicker.svelte";
+  import SessionDialog from "./SessionDialog.svelte";
 
   let { onopen }: { onopen: (left: string, right: string, kind?: Kind) => Promise<void> } = $props();
 
   let recent = $state<Recent[]>([]);
+  let sessions = $state<SessionInfo[]>([]);
+  let sessionsError = $state("");
+  let renaming = $state<SessionInfo | null>(null);
+  // Sessions by group ("" first), each sorted by name (the backend sorts).
+  let grouped = $derived.by(() => {
+    const m = new Map<string, SessionInfo[]>();
+    for (const x of sessions) m.set(x.group, [...(m.get(x.group) ?? []), x]);
+    return [...m.entries()];
+  });
   // Paths used before, newest first, for the inputs' suggestions.
   let history = $derived([...new Set(recent.flatMap((r) => [r.left, r.right]))]);
 
@@ -19,6 +29,47 @@
       recent = await api.recent();
     } catch {
       recent = [];
+    }
+    try {
+      sessions = await api.sessions();
+      sessionsError = "";
+    } catch (e) {
+      sessions = [];
+      sessionsError = errorText(e);
+    }
+  }
+
+  async function openSession(x: SessionInfo) {
+    try {
+      app.open(await api.openSession(x.id));
+    } catch (e) {
+      app.toast(errorText(e));
+      await refresh();
+    }
+  }
+
+  async function rename(name: string, group: string) {
+    const x = await api.renameSession(renaming!.id, name, group);
+    // Open tabs of this session show the new name.
+    for (const t of app.tabs.list) if (t.kind !== "home" && t.session === x.id) app.bind(t.id, { id: x.id, name: x.name });
+    await refresh();
+  }
+
+  async function removeSession(x: SessionInfo) {
+    const c = await app.ask({
+      title: "Delete session?",
+      message: `Delete the session “${x.name}”? Its alignments, rules and options are forgotten; the files and folders aren't touched.`,
+      buttons: ["Cancel", "Delete"],
+      primary: "Cancel",
+      danger: "Delete",
+    });
+    if (c !== "Delete") return;
+    try {
+      await api.deleteSession(x.id);
+      for (const t of app.tabs.list) if (t.kind !== "home" && t.session === x.id) app.bind(t.id, null);
+      await refresh();
+    } catch (e) {
+      app.toast(errorText(e));
     }
   }
 
@@ -86,6 +137,32 @@
     </div>
   </section>
 
+  {#if sessions.length > 0 || sessionsError}
+    <section class="recent" aria-label="Saved sessions">
+      <header><h2>Sessions</h2></header>
+      {#if sessionsError}<p class="hint error">{sessionsError}</p>{/if}
+      {#each grouped as [group, list] (group)}
+        {#if group}<h3 class="group">{group}</h3>{/if}
+        <ul>
+          {#each list as x (x.id)}
+            <li>
+              <button class="entry" title={`${x.left}\n${x.right}`} onclick={() => openSession(x)}>
+                <span class="kind">{x.kind === "sync" ? "🔄" : x.kind === "folder" ? "📁" : "📄"}</span>
+                <span class="paths">
+                  <span class="names">{x.name}</span>
+                  <span class="dirs">{baseName(x.left)} ↔ {baseName(x.right)}</span>
+                </span>
+                <span class="when">{relativeTime(x.modified)}</span>
+              </button>
+              <button class="icon remove" aria-label="Rename {x.name}" title="Rename or move to a group" onclick={() => (renaming = x)}>✎</button>
+              <button class="icon remove" aria-label="Delete {x.name}" title="Delete" onclick={() => removeSession(x)}>×</button>
+            </li>
+          {/each}
+        </ul>
+      {/each}
+    </section>
+  {/if}
+
   <section class="recent" aria-label="Recent comparisons">
     <header>
       <h2>Recent</h2>
@@ -115,6 +192,10 @@
   </section>
   {#if app.version}<footer>gocompare {app.version}</footer>{/if}
 </div>
+
+{#if renaming}
+  <SessionDialog title="Rename Session" ok="Rename" name={renaming.name} group={renaming.group} onsubmit={rename} onclose={() => (renaming = null)} />
+{/if}
 
 <style>
   .home {
@@ -220,6 +301,18 @@
   .remove {
     color: var(--muted);
     margin-right: 6px;
+  }
+  .group {
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--muted);
+    margin: 10px 0 4px;
+  }
+  .error {
+    color: var(--danger);
+  }
+  .recent ul + .group {
+    margin-top: 12px;
   }
   footer {
     color: var(--muted);

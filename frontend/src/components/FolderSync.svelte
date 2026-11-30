@@ -9,10 +9,11 @@
   import { FolderSession } from "../lib/foldersession.svelte";
   import { formatSize } from "../lib/format";
   import { app, errorText } from "../lib/state.svelte";
-  import type { CompareTab } from "../lib/tabs";
+  import { tabTitle, type CompareTab } from "../lib/tabs";
   import type { ApplyResult, FolderAction, FolderOptions, FolderPlan, SideName, SyncMode } from "../lib/types";
   import FolderOptionsDialog from "./FolderOptions.svelte";
   import ProgressOverlay from "./ProgressOverlay.svelte";
+  import SessionDialog from "./SessionDialog.svelte";
 
   let { tab }: { tab: CompareTab } = $props();
 
@@ -55,7 +56,43 @@
     rightPath = tab.right;
     plan = null;
     result = null;
+    void openSession(tab.left, tab.right);
   });
+
+  // --- session -------------------------------------------------------------
+  let saveSessionOpen = $state(false);
+  let restoring = true;
+
+  /** Opens the comparison and restores the session's choices. */
+  async function openSession(l: string, r: string) {
+    restoring = true;
+    if (await s.open(l, r, tab.session ?? "")) {
+      const o = s.opened!;
+      folderOpts = o.options;
+      if (o.sync) {
+        mode = o.sync.mode;
+        copyEmptyFolders = o.sync.copyEmptyFolders;
+        trash = o.sync.trash;
+        preserveTimes = o.sync.preserveTimes;
+        preservePerms = o.sync.preservePerms;
+      }
+      app.bind(tab.id, o.session ? { id: o.session.id, name: o.session.name } : null);
+    }
+    queueMicrotask(() => (restoring = false));
+  }
+
+  // The choices are part of the session.
+  $effect(() => {
+    const ch = { mode, copyEmptyFolders, trash, preserveTimes, preservePerms };
+    if (restoring || !s.id) return;
+    void api.setSyncChoices(s.id, ch).catch(() => {});
+  });
+
+  async function saveSession(name: string, group: string) {
+    const x = await api.saveSession("sync", s.id, name, group);
+    app.bind(tab.id, { id: x.id, name: x.name });
+    app.toast(`Saved the session “${x.name}”.`, "info");
+  }
 
   onMount(() => {
     const offs = SIDES.map((name) =>
@@ -89,7 +126,7 @@
 
   async function preview() {
     result = null;
-    if (!(await s.open(tab.left, tab.right))) return;
+    if (!(await s.open(tab.left, tab.right, tab.session ?? ""))) return;
     const m = mode;
     const empty = copyEmptyFolders;
     const v = await s.scan(folderOpts ? ($state.snapshot(folderOpts) as FolderOptions) : null);
@@ -194,6 +231,8 @@
       <div class="actions">
         <button onclick={() => (optionsOpen = true)} title="Compare method, times, filters, links">Compare Options…</button>
         <button onclick={saveDefaults}>Save as Defaults</button>
+        <button onclick={() => (saveSessionOpen = true)} disabled={!s.id}
+          title="Save these folders and choices as a named session">{tab.title ? "Save Session As…" : "Save Session…"}</button>
         <button onclick={() => app.open({ kind: "folder", left: tab.left, right: tab.right })}>Open as Folder Comparison</button>
         <span class="grow"></span>
         <button class="primary" onclick={preview} disabled={!!s.busy}>{plan && !stale ? "Preview Again" : "Preview"}</button>
@@ -276,6 +315,9 @@
   {/if}
 </div>
 
+{#if saveSessionOpen}
+  <SessionDialog title="Save Session As" ok="Save" name={tab.title ?? tabTitle(tab)} onsubmit={saveSession} onclose={() => (saveSessionOpen = false)} />
+{/if}
 {#if optionsOpen}
   <FolderOptionsDialog options={folderOpts ?? app.settings!.folder} onapply={(o) => (folderOpts = o)} onclose={() => (optionsOpen = false)} />
 {/if}

@@ -9,7 +9,7 @@
   import { docTop } from "../lib/geometry";
   import type { MenuEntry } from "../lib/menu";
   import { app, errorText } from "../lib/state.svelte";
-  import type { CompareTab } from "../lib/tabs";
+  import { tabTitle, type CompareTab } from "../lib/tabs";
   import { describeRange, type Range } from "../lib/constraints";
   import { TextPanes, type MenuTarget, type ViewConfig } from "../lib/textpanes";
   import { FLAG_MOVED, type DiffData, type FileChange, type FileInfo, type Replacement, type SideName, type TextView } from "../lib/types";
@@ -17,6 +17,7 @@
   import FileInfoBar from "./FileInfoBar.svelte";
   import HexView from "./HexView.svelte";
   import ReplacementsDialog from "./ReplacementsDialog.svelte";
+  import SessionDialog from "./SessionDialog.svelte";
   import { guessReplacement, movedPartner } from "../lib/rulesui";
   import LineDetails from "./LineDetails.svelte";
   import OverviewMap from "./OverviewMap.svelte";
@@ -147,7 +148,7 @@
     loading = true;
     loadedPaths = [left, right];
     try {
-      const v = await api.compareText(left, right);
+      const v = await api.compareText(left, right, tab.session ?? "");
       if (loadedPaths[0] !== left || loadedPaths[1] !== right) {
         if (v.id) void api.closeText(v.id); // superseded by a newer load
         return;
@@ -171,6 +172,12 @@
 
   function showView(v: TextView) {
     info = [v.left, v.right];
+    // The session's saved view, and the tab's name.
+    restoring = true;
+    mode = (["all", "diffs", "same", "context"].includes(v.filter) ? v.filter : "all") as FilterMode;
+    minor = v.minor;
+    queueMicrotask(() => (restoring = false));
+    app.bind(tab.id, v.session ? { id: v.session.id, name: v.session.name } : null);
     binary = v.left.binary || v.right.binary;
     cursorRow = -1;
     if (!binary) panes?.load(v.leftLines, v.rightLines, v);
@@ -242,6 +249,27 @@
   /** Waits until the rows match the documents. */
   async function flush() {
     for (let i = 0; i < 5 && panes && (edited.size > 0 || panes.stale()); i++) await queueRediff();
+  }
+
+  // --- session -------------------------------------------------------------
+
+  let saveSessionOpen = $state(false);
+  /** Set while a loaded view is applied, so it isn't saved straight back. */
+  let restoring = false;
+
+  // The view filter and Minor are part of the session.
+  $effect(() => {
+    const m = mode;
+    const mi = minor;
+    if (restoring || !id) return;
+    void api.setTextView(id, m, mi).catch(() => {});
+  });
+
+  async function saveSession(name: string, group: string) {
+    await flush();
+    const s = await api.saveSession("text", id, name, group);
+    app.bind(tab.id, { id: s.id, name: s.name });
+    app.toast(`Saved the session “${s.name}”.`, "info");
   }
 
   // --- rules -------------------------------------------------------------
@@ -937,10 +965,18 @@
         {/if}
       </span>
     {/if}
-    {#if info[0] && !binary && !error}<span class="muted">{algorithm} · {diffMillis.toFixed(1)} ms</span>{/if}
+    <span class="muted">
+      {#if info[0] && !binary && !error}{algorithm} · {diffMillis.toFixed(1)} ms ·{/if}
+      {#if tab.title}<span title="Changes are saved in this session">Session: {tab.title}</span>{/if}
+      <button class="link" disabled={!id} onclick={() => (saveSessionOpen = true)}
+        title="Save this comparison, with its alignments, rules and view, as a named session">{tab.title ? "Save As…" : "Save Session…"}</button>
+    </span>
   </footer>
 </div>
 
+{#if saveSessionOpen}
+  <SessionDialog title="Save Session As" ok="Save" name={tab.title ?? tabTitle(tab)} onsubmit={saveSession} onclose={() => (saveSessionOpen = false)} />
+{/if}
 {#if repDialog}
   <ReplacementsDialog list={replacements} prefill={repDialog.prefill}
     onapply={(list) => changeRules({ replacements: list })} onclose={() => (repDialog = null)} />

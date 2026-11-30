@@ -26,11 +26,12 @@
   import { formatDateTime, formatSize } from "../lib/format";
   import type { MenuEntry } from "../lib/menu";
   import { app, errorText } from "../lib/state.svelte";
-  import type { CompareTab } from "../lib/tabs";
+  import { tabTitle, type CompareTab } from "../lib/tabs";
   import type { ApplyOptions, FolderAction, FolderMethod, FolderOptions, FolderRow, SideName } from "../lib/types";
   import ContextMenu from "./ContextMenu.svelte";
   import FolderOptionsDialog from "./FolderOptions.svelte";
   import ProgressOverlay from "./ProgressOverlay.svelte";
+  import SessionDialog from "./SessionDialog.svelte";
 
   let { tab, active }: { tab: CompareTab; active: boolean } = $props();
 
@@ -88,9 +89,31 @@
   });
 
   async function load(l: string, r: string) {
-    if (!(await s.open(l, r))) return;
+    if (!(await s.open(l, r, tab.session ?? ""))) return;
+    const o = s.opened!;
+    restoring = true;
+    filter = (FOLDER_FILTERS.some((f) => f.mode === o.filter) ? o.filter : "all") as FolderFilter;
+    queueMicrotask(() => (restoring = false));
+    app.bind(tab.id, o.session ? { id: o.session.id, name: o.session.name } : null);
     const v = await s.scan();
     if (v) resetView();
+  }
+
+  // --- session -------------------------------------------------------------
+  let saveSessionOpen = $state(false);
+  let restoring = false;
+
+  // The tree filter is part of the session.
+  $effect(() => {
+    const f = filter;
+    if (restoring || !s.id) return;
+    void api.setFolderFilter(s.id, f).catch(() => {});
+  });
+
+  async function saveSession(name: string, group: string) {
+    const x = await api.saveSession("folder", s.id, name, group);
+    app.bind(tab.id, { id: x.id, name: x.name });
+    app.toast(`Saved the session “${x.name}”.`, "info");
   }
 
   function resetView() {
@@ -613,6 +636,11 @@
         · {view.millis} ms
       </span>
     {/if}
+    <span class="muted">
+      {#if tab.title}<span title="Changes are saved in this session">Session: {tab.title}</span>{/if}
+      <button class="link" disabled={!view} onclick={() => (saveSessionOpen = true)}
+        title="Save this comparison and its options as a named session">{tab.title ? "Save As…" : "Save Session…"}</button>
+    </span>
   </footer>
 
   {#if s.busy}
@@ -622,6 +650,9 @@
 
 {#if menu}
   <ContextMenu x={menu.x} y={menu.y} items={menu.items} onclose={() => { menu = null; listEl?.focus(); }} />
+{/if}
+{#if saveSessionOpen}
+  <SessionDialog title="Save Session As" ok="Save" name={tab.title ?? tabTitle(tab)} onsubmit={saveSession} onclose={() => (saveSessionOpen = false)} />
 {/if}
 {#if optionsOpen && view}
   <FolderOptionsDialog options={view.options} onapply={(o) => void rescan(o)} onclose={() => (optionsOpen = false)} />

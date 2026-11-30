@@ -8,6 +8,20 @@ export interface TabSpec {
   kind: Kind;
   left: string;
   right: string;
+  /** A named session's ID, and its name (the tab's title). */
+  session?: string;
+  title?: string;
+}
+
+/** A named session (internal/ui.SessionInfo). */
+export interface SessionInfo {
+  id: string;
+  name: string;
+  group: string;
+  kind: Kind;
+  left: string;
+  right: string;
+  modified: string;
 }
 
 export interface InitialState {
@@ -162,6 +176,11 @@ export interface DiffData {
 }
 
 export interface TextView extends DiffData {
+  /** The named session the comparison is bound to (absent when auto-saved). */
+  session?: SessionInfo;
+  /** The saved view: filter and Minor. */
+  filter: string;
+  minor: boolean;
   /** Comparison id for later calls; 0 for binary files (not editable). */
   id: number;
   left: FileInfo;
@@ -362,4 +381,19 @@ export interface BinaryView {
   diffBytes: number;
   /** Differing byte runs [start, end). */
   ranges: [number, number][];
+}
+
+/** A sync tab's saved choices. */
+export interface SyncChoices extends SyncOptions, ApplyOptions {
+  mode: SyncMode;
+}
+
+/** The result of opening a folder comparison or sync (internal/ui.FolderOpen). */
+export interface FolderOpen {
+  id: number;
+  session?: SessionInfo;
+  filter: string;
+  sync?: SyncChoices;
+  options: FolderOptions;
+  notice?: string;
 }

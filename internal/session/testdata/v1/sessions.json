@@ -1,0 +1,106 @@
+{
+  "version": 1,
+  "sessions": [
+    {
+      "id": "a1b2c3d4e5f60718",
+      "name": "Release check",
+      "group": "Work",
+      "kind": "text",
+      "left": "/work/v1/main.go",
+      "right": "/work/v2/main.go",
+      "created": "2026-11-30T08:00:00Z",
+      "modified": "2026-11-30T09:30:00Z",
+      "text": {
+        "isolations": [
+          {
+            "side": "left",
+            "lines": {
+              "first": {
+                "line": 4,
+                "text": "x := 1",
+                "before": 1,
+                "after": 2
+              },
+              "last": {
+                "line": 4,
+                "text": "x := 1",
+                "before": 1,
+                "after": 2
+              }
+            }
+          }
+        ],
+        "replacements": [
+          {
+            "left": "v1",
+            "right": "v2",
+            "regex": false
+          }
+        ],
+        "fileType": "Go",
+        "filter": "diffs",
+        "minor": true
+      }
+    },
+    {
+      "id": "0f1e2d3c4b5a6978",
+      "name": "Photos backup",
+      "kind": "sync",
+      "left": "/Users/me/Pictures",
+      "right": "/Volumes/Backup/Pictures",
+      "created": "2026-11-30T08:00:00Z",
+      "modified": "2026-11-30T08:05:00Z",
+      "sync": {
+        "mode": "mirror-right",
+        "copyEmptyFolders": true,
+        "trash": true,
+        "preserveTimes": true,
+        "preservePerms": false,
+        "options": {
+          "method": "content",
+          "timeTolerance": 2,
+          "ignoreHourOffsets": true,
+          "include": [],
+          "exclude": [
+            ".DS_Store"
+          ],
+          "gitignore": false,
+          "symlinks": "skip",
+          "caseNames": "auto",
+          "flatten": false,
+          "align": []
+        }
+      }
+    },
+    {
+      "id": "9988776655443322",
+      "kind": "folder",
+      "left": "/work/L",
+      "right": "/work/R",
+      "created": "2026-11-29T08:00:00Z",
+      "modified": "2026-11-29T08:00:00Z",
+      "folder": {
+        "options": {
+          "method": "quick",
+          "timeTolerance": 2,
+          "ignoreHourOffsets": false,
+          "include": [],
+          "exclude": [
+            ".git"
+          ],
+          "gitignore": true,
+          "symlinks": "follow",
+          "caseNames": "auto",
+          "flatten": false,
+          "align": [
+            {
+              "left": "a_v1",
+              "right": "a_v2"
+            }
+          ]
+        },
+        "filter": "orphans"
+      }
+    }
+  ]
+}

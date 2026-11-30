@@ -1,0 +1,104 @@
+{
+  "version": 1,
+  "sessions": [
+    {
+      "id": "m14142d84507cccd",
+      "kind": "text",
+      "left": "/work/a.go",
+      "right": "/work/b.go",
+      "created": "2026-11-29T10:00:00Z",
+      "modified": "2026-11-29T10:00:00Z",
+      "text": {
+        "anchors": [
+          {
+            "left": {
+              "first": {
+                "line": 3,
+                "text": "func a() {",
+                "before": 11,
+                "after": 12
+              },
+              "last": {
+                "line": 3,
+                "text": "func a() {",
+                "before": 11,
+                "after": 12
+              }
+            },
+            "right": {
+              "first": {
+                "line": 7,
+                "text": "func a() {",
+                "before": 21,
+                "after": 22
+              },
+              "last": {
+                "line": 7,
+                "text": "func a() {",
+                "before": 21,
+                "after": 22
+              }
+            }
+          }
+        ],
+        "isolations": [
+          {
+            "side": "left",
+            "lines": {
+              "first": {
+                "line": 9,
+                "text": "x := 1",
+                "before": 31,
+                "after": 32
+              },
+              "last": {
+                "line": 9,
+                "text": "x := 1",
+                "before": 31,
+                "after": 32
+              }
+            }
+          }
+        ],
+        "replacements": [
+          {
+            "left": "oldName",
+            "right": "newName",
+            "regex": false
+          }
+        ],
+        "fileType": "Go"
+      }
+    },
+    {
+      "id": "m1a9bc208b2ccc5f",
+      "kind": "folder",
+      "left": "/work/L",
+      "right": "/work/R",
+      "created": "2026-11-29T11:00:00Z",
+      "modified": "2026-11-29T11:00:00Z",
+      "folder": {
+        "options": {
+          "method": "quick",
+          "timeTolerance": 2,
+          "ignoreHourOffsets": false,
+          "include": [],
+          "exclude": [
+            ".git",
+            ".DS_Store"
+          ],
+          "gitignore": false,
+          "symlinks": "follow",
+          "caseNames": "auto",
+          "flatten": false,
+          "align": [
+            {
+              "left": "d/foo_v1.txt",
+              "right": "d/foo_v2.txt"
+            }
+          ]
+        }
+      }
+    }
+  ]
+}

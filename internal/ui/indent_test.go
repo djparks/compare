@@ -60,7 +60,7 @@ func Discount(total int) int {
 func newHelper(x int) int { return newHelper2(x) }
 `)
 	a := newApp(t)
-	v, err := a.CompareText(l, r)
+	v, err := a.CompareText(l, r, "")
 	if err != nil {
 		t.Fatal(err)
 	}

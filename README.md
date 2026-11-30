@@ -5,9 +5,9 @@ compares text side by side with aligned rows and synced scrolling, lets you
 copy and edit between sides, and supports **Align With** and **Isolate** to
 fix up how lines are matched. It also compares folder trees, copies and
 deletes between them, and syncs them (with a preview of every change).
-Saved sessions are planned.
+Comparisons are saved as sessions: automatically per pair, or by name.
 
-The project is at **Phase 6**: a desktop app (Wails + Svelte + CodeMirror)
+The project is at **Phase 8**: a desktop app (Wails + Svelte + CodeMirror)
 with tabs, a home screen, drag and drop, a side-by-side text view, a folder
 compare view and folder sync, plus the `gocompare diff` and
 `gocompare folders` command lines. See [Plan.md](Plan.md) for the roadmap.
@@ -72,6 +72,13 @@ bin/gocompare folders -method content left/ right/     # compare file contents
 bin/gocompare folders -exclude 'node_modules,*.tmp' -gitignore left/ right/
 bin/gocompare folders -sync mirror-right left/ right/  # print what a sync would do; changes nothing
 bin/gocompare folders -h                               # all flags
+```
+
+Saved sessions (named in the app with "Save Session…"):
+
+```sh
+bin/gocompare sessions                 # list them
+bin/gocompare --session "Nightly"      # open the app with one
 ```
 
 Try it on the test fixtures:

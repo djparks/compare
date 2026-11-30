@@ -101,6 +101,11 @@ type TextView struct {
 	LeftLines  []string `json:"leftLines"`
 	RightLines []string `json:"rightLines"`
 	DiffData
+	// Session is the named session the comparison is bound to (nil for an
+	// auto-saved one); Filter and Minor are its saved view.
+	Session *SessionInfo `json:"session,omitempty"`
+	Filter  string       `json:"filter"`
+	Minor   bool         `json:"minor"`
 }
 
 // loadSide loads one side of a comparison. force, when not nil, decodes

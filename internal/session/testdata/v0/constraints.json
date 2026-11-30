@@ -1,0 +1,29 @@
+{
+  "version": 1,
+  "pairs": [
+    {
+      "left": "/work/a.go",
+      "right": "/work/b.go",
+      "used": "2026-11-29T10:00:00Z",
+      "constraints": {
+        "anchors": [
+          {
+            "left": {"first": {"line": 3, "text": "func a() {", "before": 11, "after": 12}, "last": {"line": 3, "text": "func a() {", "before": 11, "after": 12}},
+            "right": {"first": {"line": 7, "text": "func a() {", "before": 21, "after": 22}, "last": {"line": 7, "text": "func a() {", "before": 21, "after": 22}}
+          }
+        ],
+        "isolations": [
+          {"side": "left", "lines": {"first": {"line": 9, "text": "x := 1", "before": 31, "after": 32}, "last": {"line": 9, "text": "x := 1", "before": 31, "after": 32}}}
+        ],
+        "replacements": [{"left": "oldName", "right": "newName", "regex": false}],
+        "fileType": "Go"
+      }
+    },
+    {
+      "left": "/work/empty-l.txt",
+      "right": "/work/empty-r.txt",
+      "used": "2026-11-28T09:00:00Z",
+      "constraints": {}
+    }
+  ]
+}

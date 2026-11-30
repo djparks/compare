@@ -17,7 +17,7 @@ func TestEditSaveCycle(t *testing.T) {
 	left := write(t, dir, "l.txt", "a\r\nb\r\nc\r\n")
 	right := write(t, dir, "r.txt", "a\nB\nc\n")
 	a := newApp(t)
-	v, err := a.CompareText(left, right)
+	v, err := a.CompareText(left, right, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -99,7 +99,7 @@ func TestRediffSettingsAndUnsaved(t *testing.T) {
 	dir := t.TempDir()
 	left, right := write(t, dir, "l", "Hello\n"), write(t, dir, "r", "hello\n")
 	a := newApp(t)
-	v, err := a.CompareText(left, right)
+	v, err := a.CompareText(left, right, "")
 	if err != nil || v.Identical {
 		t.Fatalf("%+v %v", v, err)
 	}
@@ -138,7 +138,7 @@ func TestReloadText(t *testing.T) {
 	left := write(t, dir, "l.txt", "caf\xe9\n") // Windows-1252 by fallback
 	right := write(t, dir, "r.txt", "same\n")
 	a := newApp(t)
-	v, _ := a.CompareText(left, right)
+	v, _ := a.CompareText(left, right, "")
 	if v.Left.Encoding != "Windows-1252" || v.LeftLines[0] != "café" {
 		t.Fatalf("loaded %+v %q", v.Left, v.LeftLines)
 	}
@@ -207,7 +207,7 @@ func TestFileChangedEvents(t *testing.T) {
 			time.Sleep(10 * time.Millisecond)
 		}
 	}
-	v, err := a.CompareText(left, right)
+	v, err := a.CompareText(left, right, "")
 	if err != nil {
 		t.Fatal(err)
 	}

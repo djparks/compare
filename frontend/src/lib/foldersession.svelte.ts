@@ -4,7 +4,16 @@
 import { api, onFolderProgress } from "./api";
 import { formatSize } from "./format";
 import { app, errorText } from "./state.svelte";
-import type { ApplyOptions, ApplyResult, FolderAction, FolderOptions, FolderProgress, FolderView, Kind } from "./types";
+import type {
+  ApplyOptions,
+  ApplyResult,
+  FolderAction,
+  FolderOpen,
+  FolderOptions,
+  FolderProgress,
+  FolderView,
+  Kind,
+} from "./types";
 
 export interface Busy {
   title: string;
@@ -22,14 +31,23 @@ export class FolderSession {
 
   constructor(private kind: Kind) {}
 
-  /** Registers the comparison (again, if the paths changed). */
-  async open(left: string, right: string): Promise<boolean> {
+  /** What opening restored from the session (filter, sync choices, …). */
+  opened: FolderOpen | null = null;
+
+  /**
+   * Registers the comparison (again, if the paths changed), restoring its
+   * session: the named session given, or the pair's auto-saved one.
+   */
+  async open(left: string, right: string, session = ""): Promise<boolean> {
     if (this.id && this.paths[0] === left && this.paths[1] === right) return true;
     this.close();
     try {
-      this.id = await api.openFolder(left, right, this.kind);
+      const o = await api.openFolder(left, right, this.kind, session);
+      this.id = o.id;
+      this.opened = o;
       this.paths = [left, right];
       this.error = "";
+      if (o.notice) app.toast(o.notice, "info");
       return true;
     } catch (e) {
       this.error = errorText(e);

@@ -32,6 +32,8 @@ type App struct {
 	version string
 	// warning is shown once at startup, e.g. for an unreadable settings file.
 	warning string
+	// sessionArg is a session name from the command line (--session).
+	sessionArg string
 
 	// Open text comparisons, by TextView.ID (see compare.go).
 	mu       sync.Mutex
@@ -93,6 +95,9 @@ func OnShutdown(a *App) func(context.Context) {
 	return func(context.Context) { a.shutdown() }
 }
 
+// SetSession records a session to open at startup (by name or ID).
+func (a *App) SetSession(name string) { a.sessionArg = name }
+
 // SetWarning records a message to show once at startup.
 func (a *App) SetWarning(msg string) { a.warning = msg }
 
@@ -101,6 +106,9 @@ type TabSpec struct {
 	Kind  settings.Kind `json:"kind"`
 	Left  string        `json:"left"`
 	Right string        `json:"right"`
+	// Session is a named session's ID, and Title its name.
+	Session string `json:"session,omitempty"`
+	Title   string `json:"title,omitempty"`
 }
 
 // InitialState is what the frontend shows at launch.
@@ -122,6 +130,15 @@ func (a *App) Initial() InitialState {
 	a.closeAll()
 	a.closeFolders()
 	st := InitialState{Warning: a.warning, Version: a.version}
+	if a.sessionArg != "" {
+		x, err := a.sessions.FindName(a.sessionArg)
+		if err != nil {
+			st.Warning = join(st.Warning, err.Error())
+		} else {
+			st.Tabs = append(st.Tabs, *sessionTab(x))
+		}
+		return st
+	}
 	switch len(a.args) {
 	case 0:
 	case 1:

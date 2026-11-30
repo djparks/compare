@@ -49,10 +49,11 @@ func rowsOf(v *FolderView) []string {
 
 func openScan(t *testing.T, a *App, left, right string, o *fsx.Options) (int, *FolderView) {
 	t.Helper()
-	id, err := a.OpenFolder(left, right, settings.Folder)
+	open, err := a.OpenFolder(left, right, settings.Folder, "")
 	if err != nil {
 		t.Fatal(err)
 	}
+	id := open.ID
 	v, err := a.ScanFolder(id, o)
 	if err != nil {
 		t.Fatal(err)
@@ -86,7 +87,7 @@ func TestFolderView(t *testing.T) {
 	if r := a.Recent(); len(r) != 1 || r[0].Kind != settings.Folder {
 		t.Errorf("recent %+v", r)
 	}
-	if _, err := a.OpenFolder(left, filepath.Join(left, "x.txt"), settings.Folder); err == nil {
+	if _, err := a.OpenFolder(left, filepath.Join(left, "x.txt"), settings.Folder, ""); err == nil {
 		t.Error("opened a folder against a file")
 	}
 }
@@ -212,10 +213,11 @@ func TestFolderSyncPlanAndTouch(t *testing.T) {
 func TestFolderCancel(t *testing.T) {
 	left, right := folders(t, map[string]string{"a": "1"}, map[string]string{"a": "1"})
 	a := newApp(t)
-	id, err := a.OpenFolder(left, right, settings.Sync)
+	open, err := a.OpenFolder(left, right, settings.Sync, "")
 	if err != nil {
 		t.Fatal(err)
 	}
+	id := open.ID
 	a.CancelFolder(id) // nothing running: harmless
 	if _, err := a.ScanFolder(id, nil); err != nil {
 		t.Fatal(err)

@@ -33,7 +33,7 @@ func TestFileTypeRules(t *testing.T) {
 	l := write(t, dir, "a.go", "x := 1 // old\ny := 2\n")
 	r := write(t, dir, "b.go", "x := 1 // new\ny := 2\n")
 	a := newApp(t)
-	v, err := a.CompareText(l, r)
+	v, err := a.CompareText(l, r, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -48,7 +48,7 @@ func TestFileTypeRules(t *testing.T) {
 		t.Fatalf("everything else: %+v %v", d, err)
 	}
 	a.CloseText(v.ID)
-	v2, _ := a.CompareText(l, r)
+	v2, _ := a.CompareText(l, r, "")
 	if v2.FileType != ee {
 		t.Errorf("chosen type not remembered: %s", v2.FileType)
 	}
@@ -68,7 +68,7 @@ func TestReplacementsAndIgnorePatterns(t *testing.T) {
 	if _, err := a.SaveSettings(st); err != nil {
 		t.Fatal(err)
 	}
-	v, _ := a.CompareText(l, r)
+	v, _ := a.CompareText(l, r, "")
 	if got := rowKinds(&v.DiffData); !slices.Equal(got, []string{"changed", "same~"}) {
 		t.Fatalf("ignore pattern: %v", got)
 	}
@@ -83,7 +83,7 @@ func TestReplacementsAndIgnorePatterns(t *testing.T) {
 	}
 	a.CloseText(v.ID)
 	// Remembered, and swapped back when the pair is opened the other way.
-	v2, _ := a.CompareText(r, l)
+	v2, _ := a.CompareText(r, l, "")
 	if len(v2.Replacements) != 1 || v2.Replacements[0].Left != "newName" {
 		t.Errorf("swapped replacements: %+v", v2.Replacements)
 	}
@@ -95,7 +95,7 @@ func TestMovesInView(t *testing.T) {
 	l := write(t, dir, "a.txt", "header\nmoved block line one\nmoved block line two\nstays one\nstays two\nstays three\nfooter\n")
 	r := write(t, dir, "b.txt", "header\nstays one\nstays two\nstays three\nmoved block line one\nmoved block line two\nfooter\n")
 	a := newApp(t)
-	v, _ := a.CompareText(l, r)
+	v, _ := a.CompareText(l, r, "")
 	if len(v.Moves) != 1 || v.Moves[0] != [3]int{2, 5, 2} {
 		t.Fatalf("moves %v (rows %v)", v.Moves, rowKinds(&v.DiffData))
 	}
@@ -128,7 +128,7 @@ func TestConverter(t *testing.T) {
 	st := settings.Defaults()
 	st.Converters = []convert.Converter{{Name: "upper", Patterns: []string{"*.up"}, Command: `sh -c 'tr a-z A-Z < "$0"' {file}`}}
 	a.SaveSettings(st)
-	v, err := a.CompareText(l, r)
+	v, err := a.CompareText(l, r, "")
 	if err != nil {
 		t.Fatal(err)
 	}
