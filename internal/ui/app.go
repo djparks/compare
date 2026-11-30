@@ -18,6 +18,7 @@ import (
 
 	"github.com/wailsapp/wails/v2/pkg/runtime"
 
+	"compare/internal/rules"
 	"compare/internal/session"
 	"compare/internal/settings"
 	"compare/internal/watch"
@@ -204,6 +205,9 @@ func (a *App) Settings() settings.Settings {
 func (a *App) SaveSettings(st settings.Settings) (settings.Settings, error) {
 	return a.store.SaveSettings(st)
 }
+
+// DefaultFileTypes returns the built-in file types (Settings' "Reset").
+func (a *App) DefaultFileTypes() []rules.FileType { return rules.BuiltinTypes() }
 
 // Recent returns the recent comparisons, newest first.
 func (a *App) Recent() []settings.Recent {

@@ -12,9 +12,12 @@
   import type { CompareTab } from "../lib/tabs";
   import { describeRange, type Range } from "../lib/constraints";
   import { TextPanes, type MenuTarget, type ViewConfig } from "../lib/textpanes";
-  import type { DiffData, FileChange, FileInfo, SideName, TextView } from "../lib/types";
+  import { FLAG_MOVED, type DiffData, type FileChange, type FileInfo, type Replacement, type SideName, type TextView } from "../lib/types";
   import ContextMenu from "./ContextMenu.svelte";
   import FileInfoBar from "./FileInfoBar.svelte";
+  import HexView from "./HexView.svelte";
+  import ReplacementsDialog from "./ReplacementsDialog.svelte";
+  import { guessReplacement, movedPartner } from "../lib/rulesui";
   import LineDetails from "./LineDetails.svelte";
   import OverviewMap from "./OverviewMap.svelte";
 
@@ -64,7 +67,19 @@
   let whitespace = $derived(settings?.showWhitespace ?? false);
   let showDetails = $derived(settings?.lineDetails ?? true);
   let contextLines = $derived(settings?.contextLines ?? 3);
-  let tabWidth = $derived(settings?.tabWidth ?? 4);
+  // --- rules (Phase 7) ------------------------------------------------------
+  let fileType = $state("");
+  let fileTypeChosen = $state(false);
+  let typeTabWidth = $state(0);
+  let replacements = $state<Replacement[]>([]);
+  let moves = $state<[number, number, number][]>([]);
+  let repDialog = $state<{ prefill: { left: string; right: string } | null } | null>(null);
+  let typeNames = $derived((settings?.fileTypes ?? []).map((t) => t.name));
+  let tabWidth = $derived(typeTabWidth || (settings?.tabWidth ?? 4));
+  // Text made by a converter can't be saved over the original: read-only.
+  $effect(() => {
+    for (const i of [0, 1] as const) if (info[i]?.converter && !readOnly[i]) readOnly[i] = true;
+  });
 
   // Hunks that count under the Minor toggle, for navigation and status.
   let counted = $derived.by(() => {
@@ -168,6 +183,11 @@
     algorithm = d.algorithm;
     diffMillis = d.diffMillis;
     dirty = [d.leftDirty, d.rightDirty];
+    fileType = d.fileType;
+    fileTypeChosen = d.fileTypeChosen;
+    typeTabWidth = d.tabWidth;
+    replacements = d.replacements;
+    moves = d.moves;
     rev++;
   }
 
@@ -222,6 +242,46 @@
   /** Waits until the rows match the documents. */
   async function flush() {
     for (let i = 0; i < 5 && panes && (edited.size > 0 || panes.stale()); i++) await queueRediff();
+  }
+
+  // --- rules -------------------------------------------------------------
+
+  /** Re-diffs with a new file type ("" = by name) or replacements. */
+  async function changeRules(r: { fileType?: string; replacements?: Replacement[] }): Promise<boolean> {
+    if (!id) return false;
+    await flush();
+    try {
+      applyDiff(await api.rediff(id, null, null, null, r));
+      return true;
+    } catch (e) {
+      app.toast(errorText(e));
+      return false;
+    }
+  }
+
+  function openReplacements(side: Side, row: number) {
+    let prefill: { left: string; right: string } | null = null;
+    if (row >= 0 && panes) {
+      const l = panes.lineText(1, row);
+      const r = panes.lineText(2, row);
+      if (l !== null && r !== null) prefill = guessReplacement(l, r);
+      // A selection on the clicked side wins for that side.
+      const sel = panes.pane(side).selectedText();
+      if (sel && !sel.includes("\n")) {
+        prefill = side === 1 ? { left: sel, right: prefill?.right ?? "" } : { left: prefill?.left ?? "", right: sel };
+      }
+    }
+    repDialog = { prefill };
+  }
+
+  /** Jumps from a moved line to where it moved to (or from). */
+  function goToMoved(side: Side, row: number) {
+    const num = panes?.rows[row]?.[side] ?? 0;
+    const to = movedPartner(moves, side, num);
+    if (!to || !panes) return;
+    const target = panes.rowOfLine(other(side), to);
+    panes.scrollToRow(target);
+    panes.pane(other(side)).view.focus();
   }
 
   // --- saving -----------------------------------------------------------
@@ -526,7 +586,6 @@
     const ro = readOnly[to - 1];
     const inHunk = row >= 0 && panes!.hunkAtRow(row) >= 0;
     const hasSel = !p.view.state.selection.main.empty;
-    const phase = (n: number) => `Arrives in Phase ${n}`;
     menu = {
       side,
       x: e.clientX,
@@ -534,7 +593,18 @@
       items: [
         ...constraintItems(side, target),
         "separator",
-        { label: "Replacement…", disabled: true, title: phase(7) },
+        {
+          label: "Go to Moved Lines",
+          disabled: row < 0 || !((panes!.rows[row]?.[3] ?? 0) & FLAG_MOVED),
+          title: "These lines moved: jump to their other place",
+          action: () => goToMoved(side, row),
+        },
+        {
+          label: replacements.length ? `Replacements (${replacements.length})…` : "Replacement…",
+          disabled: !id,
+          title: "Treat text on the left as equal to other text on the right",
+          action: () => openReplacements(side, row),
+        },
         "separator",
         {
           label: `Copy to ${dir}`,
@@ -761,9 +831,9 @@
             aria-pressed={readOnly[side - 1]}
             title={readOnly[side - 1] ? "Read-only: click to allow editing" : "Editable: click to make read-only"}
             onclick={() => (readOnly[side - 1] = !readOnly[side - 1])}
-            disabled={!id}>{readOnly[side - 1] ? "🔒" : "🔓"}</button
+            disabled={!id || !!info[side - 1]?.converter}>{readOnly[side - 1] ? "🔒" : "🔓"}</button
           >
-          <button onclick={() => save(side)} disabled={!id || (!dirty[side - 1] && !banners[name]?.deleted)}
+          <button onclick={() => save(side)} disabled={!id || !!info[side - 1]?.converter || (!dirty[side - 1] && !banners[name]?.deleted)}
             title="Save the {name} file ({MOD}S saves both)">Save</button>
           <button onclick={() => save(side, true)} disabled={!id} title="Save the {name} file under another name">Save As…</button>
         </div>
@@ -774,6 +844,10 @@
           onconvert={(enc, bom) => setFormat(side, enc, bom, "")}
           onreopen={(enc) => reload(name, enc)}
           oneol={(eol) => setFormat(side, "", infoFor(side)?.bom ?? false, eol)}
+          {fileType}
+          chosen={fileTypeChosen}
+          types={typeNames}
+          onfiletype={id ? (name) => void changeRules({ fileType: name }) : undefined}
         />
         {#if banners[name]}
           <div class="banner" role="alert">
@@ -825,7 +899,7 @@
   {#if error}
     <div class="message error" role="alert">{error}</div>
   {:else if binary}
-    <div class="message">{status}. A binary (hex) view arrives in Phase 7.</div>
+    <HexView left={tab.left} right={tab.right} {active} />
   {/if}
   <div class="panes" hidden={!!error || binary}>
     <div class="pane" data-drop={`left-${tab.id}`} bind:this={leftEl}></div>
@@ -851,6 +925,13 @@
     {:else}
       <span>
         {status}
+        {#if moves.length && !binary && !error}
+          <span class="cons">· {moves.length} moved {moves.length === 1 ? "block" : "blocks"}</span>
+        {/if}
+        {#if replacements.length && !binary && !error}
+          <span class="cons">· {replacements.length} {replacements.length === 1 ? "replacement" : "replacements"}
+            <button class="link" onclick={() => (repDialog = { prefill: null })}>Edit</button></span>
+        {/if}
         {#if consSummary.text && !binary && !error}
           <span class="cons">· {consSummary.text} <button class="link" onclick={clearConstraints} title="Clear all alignments and isolations">Clear</button></span>
         {/if}
@@ -860,6 +941,10 @@
   </footer>
 </div>
 
+{#if repDialog}
+  <ReplacementsDialog list={replacements} prefill={repDialog.prefill}
+    onapply={(list) => changeRules({ replacements: list })} onclose={() => (repDialog = null)} />
+{/if}
 {#if menu}
   <ContextMenu
     x={menu.x}

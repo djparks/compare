@@ -4,11 +4,14 @@
   import { applyAppearance } from "../lib/appearance";
   import { app, errorText } from "../lib/state.svelte";
   import type { CompareOptions, Settings } from "../lib/types";
+  import FileTypesEditor from "./FileTypesEditor.svelte";
 
   let dialog = $state<HTMLDialogElement>();
   // Edit a copy; Cancel discards it.
   let draft = $state<Settings>(structuredClone($state.snapshot(app.settings!)) as Settings);
   let saving = $state(false);
+  // Edited as text: one pattern per line.
+  let ignoreText = $state(draft.ignorePatterns.join("\n"));
 
   const ignoreOptions: [keyof CompareOptions, string][] = [
     ["ignoreCase", "Case differences"],
@@ -31,12 +34,16 @@
     saving = true;
     try {
       const before = app.settings!;
-      const saved = await api.saveSettings($state.snapshot(draft) as Settings);
+      const next = $state.snapshot(draft) as Settings;
+      next.ignorePatterns = ignoreText.split("\n").map((l) => l.trim()).filter(Boolean);
+      next.converters = next.converters.filter((c) => c.command.trim() !== "");
+      const saved = await api.saveSettings(next);
       app.settings = saved;
       applyAppearance(saved);
       // Open comparisons re-diff (keeping edits) when a compare option
       // changed; look settings apply live.
-      const key = (s: Settings) => JSON.stringify([s.compare, s.algorithm, s.intraline, s.fallbackEncoding]);
+      const key = (s: Settings) =>
+        JSON.stringify([s.compare, s.algorithm, s.intraline, s.fallbackEncoding, s.fileTypes, s.ignorePatterns, s.detectMoves, s.converters]);
       if (key(before) !== key(saved)) app.settingsRev++;
       close();
     } catch (err) {
@@ -108,6 +115,42 @@
       </label>
     </fieldset>
 
+    <fieldset>
+      <legend>Smart compare</legend>
+      <label class="check"><input type="checkbox" bind:checked={draft.detectMoves} /> Mark blocks of lines that moved</label>
+      <label class="stack">
+        Ignore text matching these regular expressions (one per line), such as timestamps or IDs
+        <textarea bind:value={ignoreText} rows="3" spellcheck="false" placeholder={"\\d{4}-\\d{2}-\\d{2}T[\\d:.]+Z\nid=\\w+"}></textarea>
+      </label>
+    </fieldset>
+
+    <fieldset>
+      <legend>File types</legend>
+      <p class="hint">
+        Rules by file name: the first type whose patterns match applies. Files that match none use the options above
+        (“Everything Else”). A comparison can pick another type from its info bar.
+      </p>
+      <FileTypesEditor bind:types={draft.fileTypes} defaults={() => api.defaultFileTypes()} />
+    </fieldset>
+
+    <fieldset>
+      <legend>Converters</legend>
+      <p class="hint">
+        Turn files into text before comparing them, for example <code>pdftotext -layout {"{file}"} -</code> for
+        *.pdf. The command's output is compared; {"{file}"} is the file's path. Converted sides are read-only.
+      </p>
+      {#each draft.converters as c, i (i)}
+        <div class="conv">
+          <input type="text" bind:value={c.name} placeholder="Name" aria-label="Converter name" />
+          <input type="text" value={c.patterns.join(", ")} placeholder="*.pdf" spellcheck="false" aria-label="{c.name} file patterns"
+            onchange={(e) => (c.patterns = (e.currentTarget as HTMLInputElement).value.split(/[,;]/).map((p) => p.trim()).filter(Boolean))} />
+          <input type="text" bind:value={c.command} placeholder="command {'{file}'}" spellcheck="false" aria-label="{c.name} command" />
+          <button type="button" class="icon" aria-label="Remove {c.name}" onclick={() => (draft.converters = draft.converters.filter((_, j) => j !== i))}>×</button>
+        </div>
+      {/each}
+      <div><button type="button" onclick={() => draft.converters.push({ name: "", patterns: [], command: "" })}>+ Add Converter</button></div>
+    </fieldset>
+
     <div class="buttons">
       <button type="button" onclick={() => dialog?.close()}>Cancel</button>
       <button type="submit" class="primary" disabled={saving}>Save</button>
@@ -122,7 +165,7 @@
     background: var(--bg);
     color: var(--fg);
     padding: 0;
-    width: min(560px, calc(100vw - 32px));
+    width: min(720px, calc(100vw - 32px));
     max-height: calc(100vh - 48px);
   }
   dialog::backdrop {
@@ -157,6 +200,36 @@
   }
   label.check {
     display: flex;
+  }
+  label.stack {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 4px;
+  }
+  textarea {
+    font-family: var(--code-font);
+    font-size: 12px;
+    background: var(--bg);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 4px 8px;
+    resize: vertical;
+    user-select: text;
+  }
+  .hint {
+    margin: 0;
+    color: var(--muted);
+    font-size: 12px;
+    line-height: 1.4;
+  }
+  .conv {
+    display: grid;
+    grid-template-columns: 120px 140px 1fr auto;
+    gap: 6px;
+  }
+  .conv input {
+    min-width: 0;
   }
   input[type="number"] {
     width: 80px;

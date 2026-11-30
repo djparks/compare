@@ -44,6 +44,7 @@
       left: css.getPropertyValue("--ov-left").trim(),
       right: css.getPropertyValue("--ov-right").trim(),
       minor: css.getPropertyValue("--ov-minor").trim(),
+      moved: css.getPropertyValue("--ov-moved").trim(),
     };
     for (const run of overviewRuns(rows, counted, minor, h)) {
       ctx.fillStyle = colors[run.kind] ?? "red";

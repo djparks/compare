@@ -66,6 +66,23 @@ func runDiff(args []string, stdout, stderr io.Writer) int {
 		cons.Isolations = append(cons.Isolations, iso)
 		return err
 	})
+	// Rules (Phase 7). Off by default, so plain "diff" behaves like diff(1).
+	fileType := fs.String("type", "", "apply a file type's rules (comments unimportant): `name` of a built-in type such as Go or Python, or auto to pick one by file name")
+	var ignore []string
+	fs.Func("ignore-regex", "ignore text matching this regular `expression` (repeatable)", func(s string) error {
+		ignore = append(ignore, s)
+		return nil
+	})
+	var reps []rules.Replacement
+	fs.Func("replace", "treat `OLD=NEW` as equal: OLD on the left matches NEW on the right (plain text; repeatable)", func(s string) error {
+		l, r, ok := strings.Cut(s, "=")
+		if !ok || l == "" || r == "" {
+			return errors.New("want OLD=NEW")
+		}
+		reps = append(reps, rules.Replacement{Left: l, Right: r})
+		return nil
+	})
+	moves := fs.Bool("moves", false, "with -json, mark blocks of lines that moved")
 	fs.Usage = func() {
 		fmt.Fprintln(stderr, "Usage: gocompare diff [flags] <left> <right>")
 		fs.PrintDefaults()
@@ -97,7 +114,40 @@ func runDiff(args []string, stdout, stderr io.Writer) int {
 		return diffBinary(left, right, *asJSON, stdout, stderr)
 	}
 
-	leftIn, rightIn := rules.Input(left, opts), rules.Input(right, opts)
+	rs := rules.RuleSet{Options: opts, Replacements: reps}
+	if rs.Ignore, err = rules.CompilePatterns(ignore); err != nil {
+		fmt.Fprintf(stderr, "gocompare: %v\n", err)
+		return exitError
+	}
+	if *fileType != "" {
+		types := rules.BuiltinTypes()
+		var ft *rules.FileType
+		if *fileType == "auto" {
+			if ft = rules.MatchType(types, leftPath); ft == nil {
+				ft = rules.MatchType(types, rightPath)
+			}
+		} else if ft = rules.FindType(types, *fileType); ft == nil {
+			var names []string
+			for _, t := range types {
+				names = append(names, t.Name)
+			}
+			fmt.Fprintf(stderr, "gocompare: unknown file type %q (known: %s)\n", *fileType, strings.Join(names, ", "))
+			return exitError
+		}
+		if ft != nil {
+			rs.Grammar, rs.CommentsUnimportant = ft.Grammar, ft.CommentsUnimportant
+		}
+	}
+	leftIn, err := rules.BuildInput(left, &rs, rules.Left)
+	if err != nil {
+		fmt.Fprintf(stderr, "gocompare: %v\n", err)
+		return exitError
+	}
+	rightIn, err := rules.BuildInput(right, &rs, rules.Right)
+	if err != nil {
+		fmt.Fprintf(stderr, "gocompare: %v\n", err)
+		return exitError
+	}
 	ops, err := diff.Compare(leftIn, rightIn, diff.Options{Algorithm: alg, Constraints: &cons})
 	if err != nil {
 		fmt.Fprintf(stderr, "gocompare: %v\n", err)
@@ -111,7 +161,11 @@ func runDiff(args []string, stdout, stderr io.Writer) int {
 	}
 
 	if *asJSON {
-		rows := diff.AlignWith(ops, left.Lines, right.Lines, &cons)
+		ao := diff.AlignOptions{Constraints: &cons}
+		if *moves {
+			ao.Moves = diff.DetectMoves(ops, leftIn, rightIn)
+		}
+		rows := diff.AlignFull(ops, left.Lines, right.Lines, ao)
 		if g, err := diff.ParseGranularity(intraline); err == nil {
 			diff.AddIntraline(rows, g)
 		}

@@ -18,6 +18,7 @@ import (
 	"sync"
 	"time"
 
+	"compare/internal/convert"
 	"compare/internal/fsx"
 	"compare/internal/rules"
 )
@@ -56,6 +57,17 @@ type Settings struct {
 	// around each difference.
 	ContextLines int `json:"contextLines"`
 
+	// FileTypes are rule sets by file name (first match wins); files that
+	// match none use the compare options above ("Everything Else").
+	FileTypes []rules.FileType `json:"fileTypes"`
+	// IgnorePatterns are regular expressions removed from every line
+	// before comparing, so differences in them are unimportant.
+	IgnorePatterns []string `json:"ignorePatterns"`
+	// DetectMoves marks blocks of lines that moved elsewhere.
+	DetectMoves bool `json:"detectMoves"`
+	// Converters turn matching files into text before comparing.
+	Converters []convert.Converter `json:"converters"`
+
 	// Folder holds the default options for folder comparisons (Align With
 	// pairs belong to each comparison, not here).
 	Folder fsx.Options `json:"folder"`
@@ -83,6 +95,11 @@ func Defaults() Settings {
 
 		LineDetails:  true,
 		ContextLines: 3,
+
+		FileTypes:      rules.BuiltinTypes(),
+		IgnorePatterns: []string{},
+		DetectMoves:    true,
+		Converters:     []convert.Converter{},
 
 		Folder: fsx.DefaultOptions(),
 		Sync: SyncDefaults{
@@ -116,6 +133,30 @@ func (s *Settings) normalize() {
 	}
 	if s.ContextLines < 0 || s.ContextLines > 99 {
 		s.ContextLines = d.ContextLines
+	}
+	if s.FileTypes == nil {
+		s.FileTypes = d.FileTypes
+	}
+	for i := range s.FileTypes {
+		ft := &s.FileTypes[i]
+		if !rules.ValidGrammar(ft.Grammar) {
+			ft.Grammar = ""
+		}
+		if ft.TabWidth < 0 || ft.TabWidth > 16 {
+			ft.TabWidth = 0
+		}
+		if ft.Encoding != "" && !slices.Contains([]string{"UTF-8", "UTF-16LE", "UTF-16BE", "Windows-1252", "ISO-8859-1"}, ft.Encoding) {
+			ft.Encoding = ""
+		}
+		if ft.Patterns == nil {
+			ft.Patterns = []string{}
+		}
+	}
+	if s.IgnorePatterns == nil {
+		s.IgnorePatterns = []string{}
+	}
+	if s.Converters == nil {
+		s.Converters = []convert.Converter{}
 	}
 	if s.Folder.Method == "" {
 		s.Folder = d.Folder // not set (an older file, or a zero value)
@@ -198,11 +239,14 @@ func (s *Store) Settings() (Settings, error) {
 }
 
 // SaveSettings validates and writes st, returning the normalized settings
-// as saved.
+// as saved. Invalid ignore patterns are an error (nothing is saved).
 func (s *Store) SaveSettings(st Settings) (Settings, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	st.normalize()
+	if _, err := rules.CompilePatterns(st.IgnorePatterns); err != nil {
+		return st, err
+	}
 	return st, s.write(settingsFile, st)
 }
 

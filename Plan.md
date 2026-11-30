@@ -501,6 +501,53 @@ These are the features that make the tool smart, so budget extra time for them.
 7. Handle binary files with a byte compare and a hex side-by-side view. *(detection moved to Phase 1.3)*
 8. Add optional external converters: run a command (for example `pdftotext`) to turn a file into text before comparing. *(new)*
 
+**Status (2026-11-29): implemented and unit-tested. Not yet checked in the running app: `wails dev` stopped before the check, and the sandbox can't start it.**
+- **One mechanism for 7.3, 7.5 and 7.6:** comments (when they're unimportant), ignore patterns and replacements are all applied to the *comparison key*, never to the shown text. That way, lines that differ only in those parts become the existing "same but unimportant" rows. Minor, navigation and the overview map handle them with no new code. A line that held *only* such text (a comment line, a timestamp line) may come and go, like a blank line under IgnoreBlankLines.
+- **What each step became:**
+  1. **Moved blocks** (`diff.DetectMoves`): runs of deleted lines that reappear, unchanged by key, elsewhere among the inserted lines. Longer blocks are claimed first, and each line belongs to at most one move.
+     - A block needs at least 2 non-trivial lines, or one line of at least 16 characters, so shuffled `}` and blank lines don't count.
+     - Moved lines are never paired with other lines. They're shown amber with a bar (also in the overview map), and "Go to Moved Lines" in the context menu jumps to the other place. The status bar counts moved blocks.
+     - A setting turns it off. The CLI has `-json -moves`.
+     - 200k lines with 2,000 changes: 1 ms.
+  2. **Similarity pairing** (`pairSimilar`) replaces in-order pairing.
+     - An order-keeping dynamic program pairs lines whose character-pair similarity (case-insensitive) is at least 0.45.
+     - Lines left over *between* good pairs are paired in order, so a rewrite still sits opposite what replaced it.
+     - Runs bigger than 250×250 lines, and 1:1 runs, are paired in order.
+     - The Phase 0 spike case now pairs `100 … lazy dog` with `100 … sleepy dog`. The `iota`/`theta` fixture doesn't change: no pair there reaches the threshold.
+     - `AlignOptions.InOrder` keeps the old behavior.
+  3. **Important vs. unimportant (`rules/grammar.go`):** a small line-based lexer per grammar.
+     - Grammars: C-like, Go, Python, `#` (shell, YAML…), SQL, CSS, XML/HTML and JSON.
+     - It handles strings with escapes, raw and multi-line strings (Go backticks, Python triple quotes) and multi-line block comments.
+     - A removed comment leaves no trailing or double space, so `x := 1 // a` equals `x := 1`.
+     - Only comments can be unimportant; strings stay important (decision).
+  4. **File types:** `rules.FileType` holds a name, file-name globs, a grammar, "comments unimportant", and optional tab width, fallback encoding and compare options.
+     - 10 built-in types: Go, JS/TS, C-family, Python, Shell/YAML/TOML, SQL, CSS, XML/HTML, JSON and CSV. The first match wins; otherwise the rules are "Everything Else".
+     - Settings has a File types editor (add, remove, reorder, reset to built-ins).
+     - The info bar's format dropdown is now live. It picks a type for this comparison, and the choice is remembered for the file pair.
+     - The folder compare's "text rules" method uses each file's type too. The CLI has `-type auto|Name`.
+  5. **Ignore patterns:** regular expressions in Settings (one per line), checked when Settings are saved. The CLI has `-ignore-regex`.
+  6. **Replacements:** the context menu's Replacement… opens a dialog, prefilled from the current difference widened to whole words. A selection on the clicked side is used instead when there is one.
+     - Matches can be plain text (default) or regular expressions.
+     - Replacements apply to this file pair only. They're remembered with its alignments, and swapped back when the pair is opened the other way round.
+     - The CLI has `-replace OLD=NEW`.
+  7. **Hex view** for binary files: `BinaryCompare` sends up to 16 MB of each file, and the frontend shows virtualized 16-byte rows with the offset, hex and characters.
+     - Differing bytes are highlighted, F7/F8 move between differences, and the bar shows "N bytes differ" plus the sizes.
+     - Bytes are compared **at the same offsets**: an inserted byte shifts everything after it (decision; realignment can come later).
+  8. **Converters** (`internal/convert`): each has a name, file-name globs and a command, with `{file}` standing for the file's path.
+     - Commands run directly, never through a shell, so a file name can't inject anything. They time out after 30 s and their output is capped at 64 MB.
+     - A converted side is read-only and the info bar shows "via <name>". Save is refused, so the original (a PDF, say) is never overwritten; Save As writes the text and turns the side into a plain file.
+     - The original's bytes are kept separately, for change detection and the size shown.
+- **Not done (deliberate):**
+  - Per-file-type ignore patterns: they're global only.
+  - Converters in folder compares.
+  - Grammar-based "strings are unimportant".
+  - Realigning bytes in the hex view.
+- **Tests:**
+  - Go: moves (including 2,000 random cases checking that no line is claimed twice and rows stay in order), similarity pairing, comment stripping in every grammar, unimportant comments, ignore patterns, replacements (plain, regex, per side, invalid), type matching, converters (quoting, `{file}`, failures, Save refused, Save As), the binary compare, settings validation, and remembered and swapped rules.
+  - CLI: exit codes for `-type`, `-ignore-regex`, `-replace` and `-moves`.
+  - Frontend: the replacement guess, move partners, and hex formatting and lookup.
+- **Speed:** re-diff is unchanged (2.3 ms at 10k lines, 23 ms at 100k), and aligning 1M lines still takes about 30 ms.
+
 ## Phase 8: Sessions (Priority)
 
 1. Define the `Session` JSON schema: type (file, folder, or sync), left path, right path, options, rules, filters, alignment anchors, isolations, folder alignments, and the name and timestamp. *(expanded)*
@@ -542,7 +589,7 @@ These are the features that make the tool smart, so budget extra time for them.
 | M0 ✅ | Phase 0 | CLI diff working; Wails rendering spike validated (done 2026-11-29) |
 | M1 ✅ | Phases 1–3 | Usable file diff and editor in a tabbed app (done 2026-11-29) |
 | M2 | Phase 4 | Align With and Isolate working |
-| M3 | Phases 5–6 + minimal Phase 8 | Folder compare, sync, and sessions |
+| M3 | Phases 5–6 + minimal Phase 8 | Folder compare, sync, and sessions (5–6 done 2026-11-29; the per-pair memory of alignments and rules stands in for minimal sessions) |
 | M4 | Phase 7 + rest of Phase 8 | Rules, unimportant differences, and full sessions |
 | M5 | Phases 9–10 | Extras and release |
 

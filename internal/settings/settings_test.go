@@ -8,6 +8,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"compare/internal/rules"
 )
 
 func TestDefaultsWhenMissing(t *testing.T) {
@@ -46,7 +48,7 @@ func TestSaveAndLoad(t *testing.T) {
 
 func TestInvalidValuesAreNormalized(t *testing.T) {
 	s := Open(t.TempDir())
-	saved, err := s.SaveSettings(Settings{Theme: "neon", FontSize: 500, Algorithm: "magic", Intraline: "line", TabWidth: 0, Fallback: "EBCDIC", LineDetails: true, ContextLines: -1})
+	saved, err := s.SaveSettings(Settings{Theme: "neon", FontSize: 500, Algorithm: "magic", Intraline: "line", TabWidth: 0, Fallback: "EBCDIC", LineDetails: true, ContextLines: -1, DetectMoves: true})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -138,5 +140,30 @@ func TestViewOptions(t *testing.T) {
 	saved, err := s.SaveSettings(st)
 	if err != nil || !saved.WordWrap || !saved.ShowWhitespace || saved.ContextLines != 3 {
 		t.Errorf("saved %+v, %v", saved, err)
+	}
+}
+
+func TestRulesSettings(t *testing.T) {
+	s := Open(t.TempDir())
+	st := Defaults()
+	st.FileTypes = []rules.FileType{{Name: "Odd", Patterns: []string{"*.odd"}, Grammar: "klingon", TabWidth: 99, Encoding: "EBCDIC"}}
+	saved, err := s.SaveSettings(st)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ft := saved.FileTypes[0]
+	if ft.Grammar != "" || ft.TabWidth != 0 || ft.Encoding != "" {
+		t.Errorf("not normalized: %+v", ft)
+	}
+	st.IgnorePatterns = []string{`\d+`, "("}
+	if _, err := s.SaveSettings(st); err == nil {
+		t.Error("saved a bad ignore pattern")
+	}
+	// An empty list of types stays empty (the user removed them all).
+	st = Defaults()
+	st.FileTypes = []rules.FileType{}
+	saved, _ = s.SaveSettings(st)
+	if len(saved.FileTypes) != 0 {
+		t.Errorf("types %v", saved.FileTypes)
 	}
 }

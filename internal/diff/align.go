@@ -56,6 +56,10 @@ type AlignedRow struct {
 	// left-only/right-only row for a skipped line (e.g. a blank line). Views
 	// show these muted, and difference navigation can skip them.
 	Unimportant bool `json:"unimportant,omitempty"`
+	// Moved marks a line that is part of a moved block (see DetectMoves):
+	// deleted here and inserted, unchanged, elsewhere. Moved lines are
+	// never paired, so the row is left-only or right-only.
+	Moved bool `json:"moved,omitempty"`
 	// LeftSpans and RightSpans mark the differing parts of each side's text
 	// (see AddIntraline). Empty until filled.
 	LeftSpans  []Span `json:"leftSpans,omitempty"`
@@ -65,10 +69,23 @@ type AlignedRow struct {
 // Align turns an edit script into aligned rows. left and right hold the
 // display text (which may differ from the comparison keys given to Lines).
 //
-// Within each change run the deleted and inserted lines are paired in order
-// as changed rows; the remainder becomes left-only or right-only rows.
+// Within each change run, deleted and inserted lines that resemble each
+// other are paired as changed rows (see AlignOptions); the remainder becomes
+// left-only or right-only rows.
 func Align(ops []Op, left, right []string) []AlignedRow {
-	return AlignWith(ops, left, right, nil)
+	return AlignFull(ops, left, right, AlignOptions{})
+}
+
+// AlignOptions control AlignFull.
+type AlignOptions struct {
+	// Constraints are the ones the edit script was computed with.
+	Constraints *Constraints
+	// Moves are moved blocks (from DetectMoves); their lines are marked
+	// Moved and never paired.
+	Moves []Move
+	// InOrder pairs the lines of a change run first-to-first instead of by
+	// similarity.
+	InOrder bool
 }
 
 // AlignWith is Align for an edit script produced by Compare (or LinesWith)
@@ -82,7 +99,14 @@ func Align(ops []Op, left, right []string) []AlignedRow {
 // Rows always keep both sides in line order. When a run has unpaired lines,
 // left-only rows come before right-only rows, as in Beyond Compare.
 func AlignWith(ops []Op, left, right []string, c *Constraints) []AlignedRow {
-	a := aligner{left: left, right: right, rows: make([]AlignedRow, 0, len(ops))}
+	return AlignFull(ops, left, right, AlignOptions{Constraints: c})
+}
+
+// AlignFull is AlignWith with moved blocks and a choice of pairing.
+func AlignFull(ops []Op, left, right []string, o AlignOptions) []AlignedRow {
+	c := o.Constraints
+	a := aligner{left: left, right: right, rows: make([]AlignedRow, 0, len(ops)), inOrder: o.InOrder}
+	a.movedLeft, a.movedRight = moveMasks(o.Moves, len(left), len(right))
 	// Block anchors' edges: a change run must not continue across one, or a
 	// line outside a block could be paired with one inside it.
 	var edges [][2]int
@@ -122,9 +146,11 @@ func AlignWith(ops []Op, left, right []string, c *Constraints) []AlignedRow {
 			a.emit(RowChanged, op.A, ops[i+1].B, false)
 			i++ // the anchored insert is consumed too
 		case op.Kind == OpDelete:
-			dels = append(dels, runLine{op.A, op.Minor || a.isolated(a.isoLeft, op.A), op.Minor})
+			mv := a.isolated(a.movedLeft, op.A)
+			dels = append(dels, runLine{op.A, op.Minor || mv || a.isolated(a.isoLeft, op.A), op.Minor, mv})
 		default:
-			ins = append(ins, runLine{op.B, op.Minor || a.isolated(a.isoRight, op.B), op.Minor})
+			mv := a.isolated(a.movedRight, op.B)
+			ins = append(ins, runLine{op.B, op.Minor || mv || a.isolated(a.isoRight, op.B), op.Minor, mv})
 		}
 	}
 	a.run(dels, ins)
@@ -134,15 +160,18 @@ func AlignWith(ops []Op, left, right []string, c *Constraints) []AlignedRow {
 // runLine is one deleted or inserted line in a change run.
 type runLine struct {
 	line   int
-	noPair bool // isolated or minor: must get its own row
+	noPair bool // isolated, minor or moved: must get its own row
 	minor  bool
+	moved  bool
 }
 
 type aligner struct {
-	left, right       []string
-	rows              []AlignedRow
-	isoLeft, isoRight []bool      // nil when nothing is isolated on that side
-	anchored          map[int]int // left line -> right line
+	left, right           []string
+	rows                  []AlignedRow
+	isoLeft, isoRight     []bool      // nil when nothing is isolated on that side
+	movedLeft, movedRight []bool      // nil when nothing moved
+	anchored              map[int]int // left line -> right line
+	inOrder               bool
 }
 
 func (a *aligner) isolated(mask []bool, line int) bool {
@@ -167,9 +196,14 @@ func (a *aligner) emit(kind RowKind, l, r int, unimportant bool) {
 }
 
 // run emits the rows for one run of deleted (left) and inserted (right)
-// lines, pairing them with pairInOrder.
+// lines, pairing them by similarity (or in order).
 func (a *aligner) run(dels, ins []runLine) {
-	pairs := pairInOrder(dels, ins)
+	var pairs [][2]int
+	if a.inOrder {
+		pairs = pairInOrder(dels, ins)
+	} else {
+		pairs = pairSimilar(dels, ins, a.left, a.right)
+	}
 	// Walk both lists; before each pair, flush the unpaired lines that come
 	// before it on each side. This keeps both sides in order for any
 	// order-preserving pairing.
@@ -177,9 +211,11 @@ func (a *aligner) run(dels, ins []runLine) {
 	flush := func(toI, toJ int) {
 		for ; i < toI; i++ {
 			a.emit(RowLeftOnly, dels[i].line, -1, dels[i].minor)
+			a.rows[len(a.rows)-1].Moved = dels[i].moved
 		}
 		for ; j < toJ; j++ {
 			a.emit(RowRightOnly, -1, ins[j].line, ins[j].minor)
+			a.rows[len(a.rows)-1].Moved = ins[j].moved
 		}
 	}
 	for _, p := range pairs {
@@ -194,8 +230,8 @@ func (a *aligner) run(dels, ins []runLine) {
 // a row. It returns index pairs into dels and ins, increasing on both sides.
 // Lines marked noPair are skipped; the rest are paired first-to-first.
 //
-// This is the hook for Phase 7's similarity-based pairing: any function that
-// returns increasing pairs works with run.
+// It is the AlignOptions.InOrder pairing, and pairSimilar's fallback for
+// very large runs.
 func pairInOrder(dels, ins []runLine) [][2]int {
 	var pairs [][2]int
 	i, j := 0, 0

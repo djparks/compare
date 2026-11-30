@@ -10,6 +10,8 @@ import (
 
 	"compare/internal/diff"
 	"compare/internal/editor"
+	"compare/internal/rules"
+	"compare/internal/session"
 	"compare/internal/settings"
 	"compare/internal/textio"
 	"compare/internal/watch"
@@ -26,6 +28,35 @@ type textCompare struct {
 	seen [2][]byte
 	// cons are the alignments and isolations in effect (sanitized).
 	cons ConstraintSet
+	// rules are the comparison's own rules (file type, replacements).
+	rules cmpRules
+	// conv names the converter that produced each side's text ("" for a
+	// plain file); converted sides can't be saved over the original.
+	conv [2]string
+	// orig holds a converted side's original bytes, to tell its own changes
+	// on disk from ours.
+	orig [2][]byte
+}
+
+// readOriginals keeps the original bytes of converted sides.
+func (c *textCompare) readOriginals() {
+	for i := range c.docs {
+		c.orig[i] = nil
+		if c.conv[i] != "" {
+			c.orig[i], _ = os.ReadFile(c.docs[i].Path())
+		}
+	}
+}
+
+// info describes side i, including the converter that made its text. c.mu
+// must be held.
+func (c *textCompare) info(i int) FileInfo {
+	fi := docInfo(c.docs[i])
+	fi.Converter = c.conv[i]
+	if c.conv[i] != "" {
+		fi.Size = int64(len(c.orig[i]))
+	}
+	return fi
 }
 
 // FileChange is the "file-changed" event: a compared file changed on disk
@@ -66,28 +97,31 @@ func (a *App) compare(id int) (*textCompare, error) {
 // editing and saving) until CloseText.
 func (a *App) CompareText(left, right string) (*TextView, error) {
 	st, _ := a.store.Settings()
-	v, ld, rd, err := BuildTextView(left, right, st)
+	ld, rd, conv, err := loadPair(left, right, st)
 	if err != nil {
 		return nil, err
 	}
 	a.addRecent(settings.Text, left, right)
 	if ld == nil {
-		return v, nil // binary: nothing to edit
+		v, _, _, err := binaryView(left, right, st, nil)
+		return v, err // binary: nothing to edit
 	}
-	c := &textCompare{docs: [2]*editor.Doc{ld, rd}}
-	// Restore the pair's alignments and isolations from last time.
+	c := &textCompare{docs: [2]*editor.Doc{ld, rd}, conv: conv}
+	c.readOriginals()
+	// Restore the pair's alignments, isolations and rules from last time.
+	notice := ""
 	if stored, swapped, err := a.sessions.Load(left, right); err == nil && !stored.IsZero() {
 		cons, dropped := resolveConstraints(stored, ld.Lines(), rd.Lines(), swapped)
-		if !cons.empty() {
-			nv, err := textView(ld, rd, st, cons)
-			if err != nil {
-				return nil, err
-			}
-			v = nv
-			c.cons = cons
-		}
-		v.Notice = droppedNotice(dropped, "from last time couldn't be found in the files")
+		c.cons = cons
+		c.rules = storedRules(stored, swapped, st)
+		notice = droppedNotice(dropped, "from last time couldn't be found in the files")
 	}
+	v, err := textView(ld, rd, st, c.cons, c.rules)
+	if err != nil {
+		return nil, err
+	}
+	v.Notice = notice
+	v.Left, v.Right = c.info(0), c.info(1)
 	a.mu.Lock()
 	a.nextID++
 	v.ID = a.nextID
@@ -98,6 +132,26 @@ func (a *App) CompareText(left, right string) (*TextView, error) {
 	a.watchSide(v.ID, c, 1)
 	c.mu.Unlock()
 	return v, nil
+}
+
+// storedRules restores a pair's own rules: replacements (swapped back if
+// the pair was stored the other way round) and a chosen file type that
+// still exists.
+func storedRules(sc session.Constraints, swapped bool, st settings.Settings) cmpRules {
+	var r cmpRules
+	for _, rep := range sc.Replacements {
+		if swapped {
+			rep.Left, rep.Right = rep.Right, rep.Left
+		}
+		r.Replacements = append(r.Replacements, rep)
+	}
+	if rules.ValidateReplacements(r.Replacements) != nil {
+		r.Replacements = nil
+	}
+	if sc.FileType == rules.EverythingElse || rules.FindType(st.FileTypes, sc.FileType) != nil {
+		r.FileType = sc.FileType
+	}
+	return r
 }
 
 // CloseText forgets a comparison (its tab closed or reloaded). Its
@@ -122,12 +176,16 @@ func (a *App) CloseText(id int) {
 }
 
 // TextEdit carries edited text for Rediff: the whole text of each side that
-// changed (lines joined with "\n"), or null for an unchanged side; and the
-// alignments and isolations, by current line numbers, or null to keep them.
+// changed (lines joined with "\n"), or null for an unchanged side; the
+// alignments and isolations, by current line numbers, or null to keep them;
+// and, when not null, a new file type ("" picks one by file name) or
+// replacements.
 type TextEdit struct {
-	Left        *string        `json:"left"`
-	Right       *string        `json:"right"`
-	Constraints *ConstraintSet `json:"constraints"`
+	Left         *string              `json:"left"`
+	Right        *string              `json:"right"`
+	Constraints  *ConstraintSet       `json:"constraints"`
+	FileType     *string              `json:"fileType"`
+	Replacements *[]rules.Replacement `json:"replacements"`
 }
 
 // Rediff applies edits and compares the current texts again with the
@@ -136,6 +194,15 @@ func (a *App) Rediff(id int, edit TextEdit) (*DiffData, error) {
 	c, err := a.compare(id)
 	if err != nil {
 		return nil, err
+	}
+	st, _ := a.store.Settings()
+	if edit.Replacements != nil {
+		if err := rules.ValidateReplacements(*edit.Replacements); err != nil {
+			return nil, err
+		}
+	}
+	if edit.FileType != nil && *edit.FileType != "" && *edit.FileType != rules.EverythingElse && rules.FindType(st.FileTypes, *edit.FileType) == nil {
+		return nil, fmt.Errorf("there is no file type named %q", *edit.FileType)
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -148,10 +215,17 @@ func (a *App) Rediff(id int, edit TextEdit) (*DiffData, error) {
 	dropped := 0
 	if edit.Constraints != nil {
 		c.cons, dropped = edit.Constraints.sanitize(len(c.docs[0].Lines()), len(c.docs[1].Lines()))
+	}
+	if edit.FileType != nil {
+		c.rules.FileType = *edit.FileType
+	}
+	if edit.Replacements != nil {
+		c.rules.Replacements = *edit.Replacements
+	}
+	if edit.Constraints != nil || edit.FileType != nil || edit.Replacements != nil {
 		a.remember(c)
 	}
-	st, _ := a.store.Settings()
-	d, err := diffDocs(c.docs[0], c.docs[1], st, c.cons)
+	d, err := diffDocs(c.docs[0], c.docs[1], st, c.cons, c.rules)
 	if err != nil {
 		return nil, err
 	}
@@ -163,7 +237,9 @@ func (a *App) Rediff(id int, edit TextEdit) (*DiffData, error) {
 // Storing is best effort: failing to remember shouldn't fail an edit.
 func (a *App) remember(c *textCompare) {
 	l, r := c.docs[0], c.docs[1]
-	_ = a.sessions.Save(l.Path(), r.Path(), c.cons.refs(l.Lines(), r.Lines()))
+	sc := c.cons.refs(l.Lines(), r.Lines())
+	sc.Replacements, sc.FileType = c.rules.Replacements, c.rules.FileType
+	_ = a.sessions.Save(l.Path(), r.Path(), sc)
 }
 
 // SaveResult describes a side after saving or a format change.
@@ -185,6 +261,9 @@ func (a *App) SaveText(id int, side, path string) (*SaveResult, error) {
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	if c.conv[i] != "" && path == "" {
+		return nil, fmt.Errorf("the %s side is text made by the converter %s; use Save As to keep it as a text file", side, c.conv[i])
+	}
 	d := c.docs[i]
 	old := d.Path()
 	if err := d.Save(path); err != nil {
@@ -192,11 +271,12 @@ func (a *App) SaveText(id int, side, path string) (*SaveResult, error) {
 	}
 	c.seen[i] = nil
 	if d.Path() != old {
+		c.conv[i], c.orig[i] = "", nil // saved as a plain text file
 		a.watchSide(id, c, i)
 		a.addRecent(settings.Text, c.docs[0].Path(), c.docs[1].Path())
 	}
 	a.remember(c)
-	return &SaveResult{Info: docInfo(d), Dirty: d.Dirty()}, nil
+	return &SaveResult{Info: c.info(i), Dirty: d.Dirty()}, nil
 }
 
 // FormatChange is the result of SetFormat: the side's new description, and
@@ -239,11 +319,11 @@ func (a *App) SetFormat(id int, side, encoding string, bom bool, lineEnding stri
 		}
 	}
 	st, _ := a.store.Settings()
-	dd, err := diffDocs(c.docs[0], c.docs[1], st, c.cons)
+	dd, err := diffDocs(c.docs[0], c.docs[1], st, c.cons, c.rules)
 	if err != nil {
 		return nil, err
 	}
-	return &FormatChange{SaveResult: SaveResult{Info: docInfo(d), Dirty: d.Dirty()}, Diff: dd}, nil
+	return &FormatChange{SaveResult: SaveResult{Info: c.info(i), Dirty: d.Dirty()}, Diff: dd}, nil
 }
 
 func parseEOL(s string) (textio.EOL, error) {
@@ -286,10 +366,11 @@ func (a *App) ReloadText(id int, side, encoding string) (*TextView, error) {
 	defer c.mu.Unlock()
 	files := map[int]*textio.File{}
 	for _, i := range which {
-		f, err := loadSide(sideNames[i], c.docs[i].Path(), st, force)
+		f, conv, err := loadSide(sideNames[i], c.docs[i].Path(), st, force)
 		if err != nil {
 			return nil, err
 		}
+		c.conv[i] = conv
 		if f.Binary {
 			return nil, fmt.Errorf("%s: %s is now a binary file; open it again to compare it", sideNames[i], f.Path)
 		}
@@ -304,11 +385,13 @@ func (a *App) ReloadText(id int, side, encoding string) (*TextView, error) {
 	cons, dropped := resolveConstraints(refs, c.docs[0].Lines(), c.docs[1].Lines(), false)
 	c.cons = cons
 	a.remember(c)
-	v, err := textView(c.docs[0], c.docs[1], st, cons)
+	v, err := textView(c.docs[0], c.docs[1], st, cons, c.rules)
 	if err != nil {
 		return nil, err
 	}
 	v.ID = id
+	c.readOriginals()
+	v.Left, v.Right = c.info(0), c.info(1)
 	v.Notice = droppedNotice(dropped, "couldn't be found in the reloaded file")
 	return v, nil
 }
@@ -407,6 +490,9 @@ func (a *App) checkDisk(id int, c *textCompare, i int) {
 	c.mu.Lock()
 	path := c.docs[i].Path()
 	saved := c.docs[i].Saved().Data
+	if c.conv[i] != "" {
+		saved = c.orig[i]
+	}
 	data, err := os.ReadFile(path)
 	ev := FileChange{ID: id, Side: sideNames[i]}
 	switch {

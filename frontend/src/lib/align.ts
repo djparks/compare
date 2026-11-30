@@ -17,7 +17,7 @@
 import { type Text } from "@codemirror/state";
 import { Decoration, type DecorationSet, WidgetType } from "@codemirror/view";
 import type { Side } from "./edits";
-import { FLAG_UNIMPORTANT, KIND, type Row, type RowSpans } from "./types";
+import { FLAG_MOVED, FLAG_UNIMPORTANT, KIND, type Row, type RowSpans } from "./types";
 
 export type { Side } from "./edits";
 
@@ -43,6 +43,7 @@ export function rowDecorations(doc: Text, rows: Row[], spans: RowSpans[], side: 
     const unimportant = (row[3] & FLAG_UNIMPORTANT) !== 0;
     let cls = ROW_CLASS[row[0]] ?? "";
     if (unimportant) cls = minor ? cls || "cm-row-changed" : (cls + " cm-row-unimportant").trim();
+    if (row[3] & FLAG_MOVED) cls += " cm-row-moved";
     if (cls) decos.push(Decoration.line({ class: cls }).range(line.from));
 
     const markClass = unimportant && !minor ? "cm-intra-minor" : "cm-intra";

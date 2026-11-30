@@ -82,9 +82,12 @@ type Options struct {
 	// Align pairs entries manually (Align With), by relative paths.
 	Align []Pair `json:"align"`
 
-	// Text and Fallback configure the Rules method.
-	Text     rules.Options   `json:"-"`
-	Fallback textio.Encoding `json:"-"`
+	// Text and Fallback configure the Rules method. RuleSet, when set,
+	// returns the rules for a file path instead (file types: comments,
+	// ignore patterns), and Text is then unused.
+	Text     rules.Options                   `json:"-"`
+	Fallback textio.Encoding                 `json:"-"`
+	RuleSet  func(path string) rules.RuleSet `json:"-"`
 	// Workers bounds concurrent directory reads and file compares
 	// (default: number of CPUs, at least 4).
 	Workers int `json:"-"`

@@ -19,6 +19,7 @@
   --drop: rgba(9, 105, 218, 0.12);
   --anchor: #8250df;
   --iso: #bc4c00;
+  --moved: #fff1c7;
 
   --code-font: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
   --code-size: 13px;
@@ -45,6 +46,7 @@
     --drop: rgba(68, 147, 248, 0.18);
     --anchor: #a371f7;
     --iso: #f0883e;
+    --moved: #3b2e0c;
     color-scheme: dark;
   }
 }
@@ -67,6 +69,7 @@
   --drop: rgba(68, 147, 248, 0.18);
   --anchor: #a371f7;
   --iso: #f0883e;
+  --moved: #3b2e0c;
   color-scheme: dark;
 }
 
@@ -185,6 +188,11 @@ button.icon {
 .pane .cm-line.cm-row-right-only {
   background: var(--right-only);
 }
+/* Lines of a moved block: amber, with a bar, instead of plain left/right-only. */
+.pane .cm-line.cm-row-moved {
+  background: var(--moved);
+  box-shadow: inset 3px 0 0 var(--ov-moved);
+}
 /* Differences the compare options ignore: shown, but muted. */
 .pane .cm-line.cm-row-unimportant {
   background: transparent;
@@ -221,6 +229,7 @@ button.icon {
   --ov-left: #0969da;
   --ov-right: #1a7f37;
   --ov-minor: #afb8c1;
+  --ov-moved: #bf8700;
 }
 /* The cursor's line is outlined, not filled, so row colours stay visible. */
 .pane .cm-line.cm-activeLine:not([class*="cm-row-"]) {

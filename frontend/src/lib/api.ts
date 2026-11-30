@@ -7,6 +7,9 @@
 import type {
   ApplyOptions,
   ApplyResult,
+  BinaryView,
+  FileType,
+  Replacement,
   ConstraintSet,
   FolderAction,
   FolderOptions,
@@ -32,10 +35,8 @@ interface Backend {
   Classify(left: string, right: string): Promise<Kind>;
   CompareText(left: string, right: string): Promise<TextView>;
   CloseText(id: number): Promise<void>;
-  Rediff(
-    id: number,
-    edit: { left: string | null; right: string | null; constraints: ConstraintSet | null },
-  ): Promise<DiffData>;
+  Rediff(id: number, edit: TextEdit): Promise<DiffData>;
+  BinaryCompare(left: string, right: string): Promise<BinaryView>;
   SaveText(id: number, side: SideName, path: string): Promise<SaveResult>;
   SetFormat(id: number, side: SideName, encoding: string, bom: boolean, lineEnding: string): Promise<FormatChange>;
   ReloadText(id: number, side: SideName | "both", encoding: string): Promise<TextView>;
@@ -53,12 +54,23 @@ interface Backend {
   FolderAlign(id: number, leftKey: string, rightKey: string): Promise<FolderView>;
   FolderUnalign(id: number, key: string): Promise<FolderView>;
   Settings(): Promise<Settings>;
+  DefaultFileTypes(): Promise<FileType[]>;
   SaveSettings(s: Settings): Promise<Settings>;
   Recent(): Promise<Recent[]>;
   RemoveRecent(kind: Kind, left: string, right: string): Promise<void>;
   ClearRecent(): Promise<void>;
   BrowseFile(title: string, start: string): Promise<string>;
   BrowseFolder(title: string, start: string): Promise<string>;
+}
+
+/** What Rediff changes; null keeps it. */
+export interface TextEdit {
+  left: string | null;
+  right: string | null;
+  constraints: ConstraintSet | null;
+  /** A file type by name; "" picks one by file name. */
+  fileType?: string | null;
+  replacements?: Replacement[] | null;
 }
 
 interface WailsRuntime {
@@ -98,8 +110,23 @@ export const api = {
   classify: (left: string, right: string) => call((b) => b.Classify(left, right)),
   compareText: (left: string, right: string) => call((b) => b.CompareText(left, right)),
   closeText: (id: number) => call((b) => b.CloseText(id)),
-  rediff: (id: number, left: string | null, right: string | null, constraints: ConstraintSet | null = null) =>
-    call((b) => b.Rediff(id, { left, right, constraints })),
+  rediff: (
+    id: number,
+    left: string | null,
+    right: string | null,
+    constraints: ConstraintSet | null = null,
+    rules: { fileType?: string; replacements?: Replacement[] } = {},
+  ) =>
+    call((b) =>
+      b.Rediff(id, {
+        left,
+        right,
+        constraints,
+        fileType: rules.fileType ?? null,
+        replacements: rules.replacements ?? null,
+      }),
+    ),
+  binaryCompare: (left: string, right: string) => call((b) => b.BinaryCompare(left, right)),
   saveText: (id: number, side: SideName, path = "") => call((b) => b.SaveText(id, side, path)),
   setFormat: (id: number, side: SideName, encoding: string, bom: boolean, lineEnding: string) =>
     call((b) => b.SetFormat(id, side, encoding, bom, lineEnding)),
@@ -122,6 +149,7 @@ export const api = {
   folderAlign: (id: number, leftKey: string, rightKey: string) => call((b) => b.FolderAlign(id, leftKey, rightKey)),
   folderUnalign: (id: number, key: string) => call((b) => b.FolderUnalign(id, key)),
   settings: () => call((b) => b.Settings()),
+  defaultFileTypes: () => call((b) => b.DefaultFileTypes()),
   saveSettings: (s: Settings) => call((b) => b.SaveSettings(s)),
   recent: () => call((b) => b.Recent()),
   removeRecent: (r: Recent) => call((b) => b.RemoveRecent(r.kind, r.left, r.right)),

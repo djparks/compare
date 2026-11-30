@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"compare/internal/fsx"
+	"compare/internal/rules"
 	"compare/internal/session"
 	"compare/internal/settings"
 	"compare/internal/textio"
@@ -184,6 +185,12 @@ func (a *App) ScanFolder(id int, opts *fsx.Options) (*FolderView, error) {
 	o := fc.opts
 	o.Text = st.Compare
 	o.Fallback, _ = textio.ParseEncoding(st.Fallback)
+	// The Rules method uses each file's type (comments, ignore patterns),
+	// as a text comparison of the pair would.
+	o.RuleSet = func(p string) rules.RuleSet {
+		rs, _ := ruleSet(st, p, p, cmpRules{})
+		return rs
+	}
 	ctx, done := fc.begin()
 	defer done()
 	start := time.Now()

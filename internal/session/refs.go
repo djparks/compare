@@ -9,6 +9,8 @@ package session
 
 import (
 	"hash/fnv"
+
+	"compare/internal/rules"
 )
 
 // contextLines is how many neighbours on each side go into a line's context
@@ -117,11 +119,18 @@ type Isolation struct {
 	Lines Range  `json:"lines"`
 }
 
-// Constraints are a comparison's alignments and isolations, by reference.
+// Constraints are a comparison's alignments and isolations, by reference,
+// plus its own rules: replacements and a chosen file type.
 type Constraints struct {
 	Anchors    []Anchor    `json:"anchors,omitempty"`
 	Isolations []Isolation `json:"isolations,omitempty"`
+	// Replacements apply to this pair of files only.
+	Replacements []rules.Replacement `json:"replacements,omitempty"`
+	// FileType is the rule set chosen by hand ("" when chosen by file name).
+	FileType string `json:"fileType,omitempty"`
 }
 
 // IsZero reports whether c holds nothing.
-func (c Constraints) IsZero() bool { return len(c.Anchors) == 0 && len(c.Isolations) == 0 }
+func (c Constraints) IsZero() bool {
+	return len(c.Anchors) == 0 && len(c.Isolations) == 0 && len(c.Replacements) == 0 && c.FileType == ""
+}

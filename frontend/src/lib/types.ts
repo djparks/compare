@@ -43,6 +43,40 @@ export interface Settings {
   contextLines: number;
   folder: FolderOptions;
   sync: SyncDefaults;
+  fileTypes: FileType[];
+  ignorePatterns: string[];
+  detectMoves: boolean;
+  converters: Converter[];
+}
+
+/** A rule set for files by name (internal/rules.FileType). */
+export interface FileType {
+  name: string;
+  patterns: string[];
+  grammar: string;
+  commentsUnimportant: boolean;
+  /** 0: the settings' tab width. */
+  tabWidth: number;
+  /** "": the default fallback encoding. */
+  encoding: string;
+  /** null: the default compare options. */
+  compare: CompareOptions | null;
+}
+
+export const EVERYTHING_ELSE = "Everything Else";
+
+/** Treat Left on the left side as equal to Right on the right. */
+export interface Replacement {
+  left: string;
+  right: string;
+  regex: boolean;
+}
+
+/** An external converter (internal/convert.Converter). */
+export interface Converter {
+  name: string;
+  patterns: string[];
+  command: string;
 }
 
 export interface Recent {
@@ -63,12 +97,16 @@ export interface FileInfo {
   lineEnding: string;
   mixedLineEndings: boolean;
   lines: number;
+  /** The converter that made this side's text (the side is read-only). */
+  converter?: string;
 }
 
 /** Row kinds, as diff.RowKind. */
 export const KIND = { SAME: 0, CHANGED: 1, LEFT_ONLY: 2, RIGHT_ONLY: 3 } as const;
 /** Row flag bits (fourth element of a row). */
 export const FLAG_UNIMPORTANT = 1;
+/** The row's line is part of a moved block (see DiffData.moves). */
+export const FLAG_MOVED = 2;
 
 /** [kind, leftLine, rightLine, flags]; line numbers are 1-based, 0 = filler. */
 export type Row = [number, number, number, number];
@@ -111,6 +149,14 @@ export interface DiffData {
   rightDirty: boolean;
   /** The alignments and isolations this diff applied. */
   constraints: ConstraintSet;
+  /** Moved blocks: [leftLine, rightLine, count], 1-based. */
+  moves: [number, number, number][];
+  /** The rule set in effect, and whether it was chosen by hand. */
+  fileType: string;
+  fileTypeChosen: boolean;
+  /** The file type's tab width (0: the settings' width). */
+  tabWidth: number;
+  replacements: Replacement[];
   /** Something to tell the user, e.g. constraints that were dropped. */
   notice?: string;
 }
@@ -303,4 +349,17 @@ export interface ApplyResult {
   summary: ApplySummary;
   log: string;
   view: FolderView;
+}
+
+/** The hex view's payload (internal/ui.BinaryView). Data are base64. */
+export interface BinaryView {
+  left: FileInfo;
+  right: FileInfo;
+  leftData: string;
+  rightData: string;
+  truncated: boolean;
+  identical: boolean;
+  diffBytes: number;
+  /** Differing byte runs [start, end). */
+  ranges: [number, number][];
 }

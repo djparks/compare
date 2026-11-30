@@ -599,7 +599,13 @@ func (r *Result) compareContent(ctx context.Context, c *Entry) {
 	if err1 != nil || err2 != nil || lf.Binary || rf.Binary {
 		return
 	}
-	if rules.SameContent(rules.Input(lf, r.Options.Text), rules.Input(rf, r.Options.Text)) {
+	rs := rules.RuleSet{Options: r.Options.Text}
+	if r.Options.RuleSet != nil {
+		rs = r.Options.RuleSet(lp)
+	}
+	lin, err1 := rules.BuildInput(lf, &rs, rules.Left)
+	rin, err2 := rules.BuildInput(rf, &rs, rules.Right)
+	if err1 == nil && err2 == nil && rules.SameContent(lin, rin) {
 		c.Status = Unimportant
 	}
 }

@@ -1,10 +1,10 @@
 <script lang="ts">
-  // One side's file information: modified time, size, file format (rules
-  // arrive in Phase 7), encoding and line endings. Encoding and line endings
+  // One side's file information: modified time, size, file format (the
+  // rule set, for the whole comparison), encoding and line endings. Encoding and line endings
   // can be changed here: "Save as" converts on the next save, "Reopen as"
   // re-reads the file in another encoding (for a wrong guess).
   import { formatSize } from "../lib/format";
-  import type { FileInfo } from "../lib/types";
+  import { EVERYTHING_ELSE, type FileInfo } from "../lib/types";
 
   let {
     info,
@@ -13,6 +13,10 @@
     onconvert,
     onreopen,
     oneol,
+    fileType = "",
+    chosen = false,
+    types = [],
+    onfiletype,
   }: {
     info: FileInfo | null;
     dirty: boolean;
@@ -20,7 +24,22 @@
     onconvert: (encoding: string, bom: boolean) => void;
     onreopen: (encoding: string) => void;
     oneol: (eol: string) => void;
+    /** The rule set in effect, whether it was chosen by hand, and the choices. */
+    fileType?: string;
+    chosen?: boolean;
+    types?: string[];
+    /** Picks a rule set; "" goes back to choosing by file name. */
+    onfiletype?: (name: string) => void;
   } = $props();
+
+  let typeValue = $derived(chosen ? `type:${fileType}` : "auto");
+
+  function onType(e: Event) {
+    const sel = e.currentTarget as HTMLSelectElement;
+    const v = sel.value;
+    sel.value = typeValue; // the parent sets the real state
+    onfiletype?.(v === "auto" ? "" : v.slice(5));
+  }
 
   const ENCODINGS = ["UTF-8", "UTF-16LE", "UTF-16BE", "Windows-1252", "ISO-8859-1"];
   const BOMMABLE = new Set(["UTF-8", "UTF-16LE", "UTF-16BE"]);
@@ -54,8 +73,13 @@
     <span class="item">{info.lines.toLocaleString()} lines</span>
     {#if dirty}<span class="item dirty">Modified</span>{/if}
     <span class="spacer"></span>
-    <select class="mini" disabled title="File format rules (per file type) arrive in Phase 7" aria-label="File format">
-      <option>Everything Else</option>
+    {#if info.converter}<span class="item conv" title="Converted to text by {info.converter}; read-only">via {info.converter}</span>{/if}
+    <select class="mini" value={typeValue} onchange={onType} disabled={disabled || !onfiletype}
+      title="File format: the rules for comments, compare options and tab width (Settings › File types)" aria-label="File format">
+      <option value="auto">{chosen ? "By file name" : `${fileType} (by name)`}</option>
+      {#each [...types, EVERYTHING_ELSE] as t (t)}
+        <option value="type:{t}">{t}</option>
+      {/each}
     </select>
     <select class="mini" value={current} onchange={onEncoding} {disabled} aria-label="Encoding" title="Encoding">
       <optgroup label="Save as">
@@ -98,6 +122,9 @@
   }
   .dirty {
     color: var(--accent);
+  }
+  .conv {
+    color: var(--iso);
   }
   .spacer {
     flex: 1;

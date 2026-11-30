@@ -1,8 +1,8 @@
 // Layout of the overview map: coloured runs of rows scaled to its height.
 
-import { FLAG_UNIMPORTANT, KIND, type Hunk, type Row } from "./types";
+import { FLAG_MOVED, FLAG_UNIMPORTANT, KIND, type Hunk, type Row } from "./types";
 
-export type RunKind = "changed" | "left" | "right" | "minor";
+export type RunKind = "changed" | "left" | "right" | "minor" | "moved";
 
 export interface OverviewRun {
   kind: RunKind;
@@ -27,6 +27,7 @@ export function overviewRuns(rows: Row[], counted: Hunk[], minor: boolean, heigh
     const differs = r[0] !== KIND.SAME || (r[3] & FLAG_UNIMPORTANT) !== 0;
     if (!differs) return null;
     if (!counts[i] || ((r[3] & FLAG_UNIMPORTANT) !== 0 && !minor)) return "minor";
+    if (r[3] & FLAG_MOVED) return "moved";
     if (r[0] === KIND.LEFT_ONLY) return "left";
     if (r[0] === KIND.RIGHT_ONLY) return "right";
     return "changed";
