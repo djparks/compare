@@ -11,6 +11,14 @@ const WORD = /[\p{L}\p{N}_$]/u;
  */
 export function guessReplacement(left: string, right: string): { left: string; right: string } | null {
   if (left === right) return null;
+  // Same shape (a rename that may occur several times): the first word
+  // that differs. Plain-text matching then covers its other uses too.
+  const ta = tokens(left);
+  const tb = tokens(right);
+  if (ta.length === tb.length) {
+    const i = ta.findIndex((t, k) => t !== tb[k]);
+    if (i >= 0 && WORD.test(ta[i]![0]!) && WORD.test(tb[i]![0]!)) return { left: ta[i]!, right: tb[i]! };
+  }
   const a = [...left];
   const b = [...right];
   let p = 0;
@@ -23,6 +31,11 @@ export function guessReplacement(left: string, right: string): { left: string; r
   const l = a.slice(p, a.length - s).join("").trim();
   const r = b.slice(p, b.length - s).join("").trim();
   return l && r ? { left: l, right: r } : null;
+}
+
+/** Words (letters, digits, _ and $) and single other characters. */
+function tokens(s: string): string[] {
+  return s.match(/[\p{L}\p{N}_$]+|[^\p{L}\p{N}_$]/gu) ?? [];
 }
 
 /**

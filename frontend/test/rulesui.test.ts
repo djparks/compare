@@ -13,6 +13,12 @@ describe("guessReplacement", () => {
     expect(guessReplacement("", "x")).toBeNull();
     expect(guessReplacement("f(a)", "f(a) ")).toBeNull();
   });
+  it("takes the first differing word when a rename repeats", () => {
+    expect(guessReplacement("func oldHelper(x int) int { return oldHelper2(x) }", "func newHelper(x int) int { return newHelper2(x) }")).toEqual({
+      left: "oldHelper",
+      right: "newHelper",
+    });
+  });
   it("takes the whole word for an insertion inside it", () => {
     expect(guessReplacement("ab", "a b")).toEqual({ left: "ab", right: "a b" });
   });

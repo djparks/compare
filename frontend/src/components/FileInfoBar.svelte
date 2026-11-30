@@ -73,32 +73,36 @@
     <span class="item">{info.lines.toLocaleString()} lines</span>
     {#if dirty}<span class="item dirty">Modified</span>{/if}
     <span class="spacer"></span>
+    {#if info.binary}
+      <span class="item">Binary</span>
+    {:else}
     {#if info.converter}<span class="item conv" title="Converted to text by {info.converter}; read-only">via {info.converter}</span>{/if}
-    <select class="mini" value={typeValue} onchange={onType} disabled={disabled || !onfiletype}
-      title="File format: the rules for comments, compare options and tab width (Settings › File types)" aria-label="File format">
-      <option value="auto">{chosen ? "By file name" : `${fileType} (by name)`}</option>
-      {#each [...types, EVERYTHING_ELSE] as t (t)}
-        <option value="type:{t}">{t}</option>
-      {/each}
-    </select>
-    <select class="mini" value={current} onchange={onEncoding} {disabled} aria-label="Encoding" title="Encoding">
-      <optgroup label="Save as">
-        {#each SAVE_OPTIONS as o (o.enc + o.bom)}
-          <option value="save:{o.enc}:{o.bom ? 1 : 0}">{o.enc}{o.bom ? " with BOM" : ""}</option>
+      <select class="mini" value={typeValue} onchange={onType} disabled={disabled || !onfiletype}
+        title="File format: the rules for comments, compare options and tab width (Settings › File types)" aria-label="File format">
+        <option value="auto">{chosen ? "By file name" : `${fileType} (by name)`}</option>
+        {#each [...types, EVERYTHING_ELSE] as t (t)}
+          <option value="type:{t}">{t}</option>
         {/each}
-      </optgroup>
-      <optgroup label="Reopen as (discards edits)">
-        {#each ENCODINGS as enc (enc)}
-          <option value="reopen:{enc}">{enc}</option>
-        {/each}
-      </optgroup>
-    </select>
-    <select class="mini" value={eol} onchange={onEol} {disabled} aria-label="Line endings" title="Line endings (convert all)">
-      {#if info.mixedLineEndings}<option value="mixed" disabled>Mixed (mostly {info.lineEnding})</option>{/if}
-      <option value="LF">LF</option>
-      <option value="CRLF">CRLF</option>
-      <option value="CR">CR</option>
-    </select>
+      </select>
+      <select class="mini" value={current} onchange={onEncoding} {disabled} aria-label="Encoding" title="Encoding">
+        <optgroup label="Save as">
+          {#each SAVE_OPTIONS as o (o.enc + o.bom)}
+            <option value="save:{o.enc}:{o.bom ? 1 : 0}">{o.enc}{o.bom ? " with BOM" : ""}</option>
+          {/each}
+        </optgroup>
+        <optgroup label="Reopen as (discards edits)">
+          {#each ENCODINGS as enc (enc)}
+            <option value="reopen:{enc}">{enc}</option>
+          {/each}
+        </optgroup>
+      </select>
+      <select class="mini" value={eol} onchange={onEol} {disabled} aria-label="Line endings" title="Line endings (convert all)">
+        {#if info.mixedLineEndings}<option value="mixed" disabled>Mixed (mostly {info.lineEnding})</option>{/if}
+        <option value="LF">LF</option>
+        <option value="CRLF">CRLF</option>
+        <option value="CR">CR</option>
+      </select>
+    {/if}
   {:else}
     <span class="item">&nbsp;</span>
   {/if}

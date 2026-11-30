@@ -117,13 +117,13 @@
                 <span class="bytes">
                   {#each { length: PER_ROW } as _, i (i)}
                     {@const off = base + i}
-                    {#if off < bytes.length}<span class:d={differs(off)}>{hexByte(bytes[off]!)}</span>{:else}<span class="pad">  </span>{/if}
+                    {#if off < bytes.length}<span class:d={differs(off)}>{hexByte(bytes[off]!)}</span>{:else}<span>{"\u00a0\u00a0"}</span>{/if}
                   {/each}
                 </span>
                 <span class="chars">
                   {#each { length: PER_ROW } as _, i (i)}
                     {@const off = base + i}
-                    {#if off < bytes.length}<span class:d={differs(off)}>{printable(bytes[off]!)}</span>{/if}
+                    {#if off < bytes.length}<span class:d={differs(off)}>{printable(bytes[off]!)}</span>{:else}<span>{"\u00a0"}</span>{/if}
                   {/each}
                 </span>
               </span>

@@ -501,7 +501,22 @@ These are the features that make the tool smart, so budget extra time for them.
 7. Handle binary files with a byte compare and a hex side-by-side view. *(detection moved to Phase 1.3)*
 8. Add optional external converters: run a command (for example `pdftotext`) to turn a file into text before comparing. *(new)*
 
-**Status (2026-11-29): implemented and unit-tested. Not yet checked in the running app: `wails dev` stopped before the check, and the sandbox can't start it.**
+**Status (2026-11-29): implemented, unit-tested, and checked in the running app by Claude (Chrome against `wails dev`). Waiting for the user's review.**
+- **Verified in the running app by Claude:**
+  - Go rules picked by name: comment-only changes are grey.
+  - The moved `Tax` function shows amber on both sides, and the status bar reads "1 moved block".
+  - Similarity pairing: the edited `Total` lines sit opposite each other, and the inserted `log.Println` stands alone.
+  - Replacement… prefilled `oldHelper` → `newHelper`, and applying it turned the row unimportant ("+1 ignored · 1 replacement").
+  - Format dropdown: Everything Else makes comments real changes (and the moved block grows to include its comment); "by name" goes back.
+  - Hex view: 7 differing bytes, sizes, highlighted bytes, and Next/Prev through 3 differences.
+  - Settings: the file types editor; an ignore pattern made two logs "identical, apart from ignored differences".
+  - A converter made two `.up` files identical, with "via upper", the locks on and Save disabled.
+  - No console errors. The user's settings were put back afterwards.
+- **Fixed during that check:**
+  - The replacement prefill spanned from the first to the last difference on a line. With equal token counts it now takes the first differing word.
+  - The hex view's last row was misaligned, because whitespace-only padding was dropped.
+  - The info bar showed a format dropdown and empty encoding menus for binary files; it now says "Binary".
+- **Seen, not fixed (Phase 1 note):** after a re-diff, histogram can match an ambiguous `}` to the "wrong" block, which marks a closing brace as deleted. git's indent heuristic is the known fix (a slider heuristic).
 - **One mechanism for 7.3, 7.5 and 7.6:** comments (when they're unimportant), ignore patterns and replacements are all applied to the *comparison key*, never to the shown text. That way, lines that differ only in those parts become the existing "same but unimportant" rows. Minor, navigation and the overview map handle them with no new code. A line that held *only* such text (a comment line, a timestamp line) may come and go, like a blank line under IgnoreBlankLines.
 - **What each step became:**
   1. **Moved blocks** (`diff.DetectMoves`): runs of deleted lines that reappear, unchanged by key, elsewhere among the inserted lines. Longer blocks are claimed first, and each line belongs to at most one move.
