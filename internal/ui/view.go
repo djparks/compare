@@ -61,6 +61,13 @@ type DiffData struct {
 	// LeftDirty and RightDirty report unsaved edits or format changes.
 	LeftDirty  bool `json:"leftDirty"`
 	RightDirty bool `json:"rightDirty"`
+
+	// Constraints are the alignments and isolations this diff applied
+	// (invalid ones dropped).
+	Constraints ConstraintSet `json:"constraints"`
+	// Notice tells the user about something that happened, such as
+	// constraints that couldn't be restored.
+	Notice string `json:"notice,omitempty"`
 }
 
 // TextView is the payload for a text comparison tab: each side's text once,
@@ -121,13 +128,13 @@ func BuildTextView(leftPath, rightPath string, st settings.Settings) (v *TextVie
 		return v, nil, nil, nil
 	}
 	left, right = editor.New(lf), editor.New(rf)
-	v, err = textView(left, right, st)
+	v, err = textView(left, right, st, ConstraintSet{})
 	return v, left, right, err
 }
 
 // textView builds the whole payload for two docs.
-func textView(left, right *editor.Doc, st settings.Settings) (*TextView, error) {
-	d, err := diffDocs(left, right, st)
+func textView(left, right *editor.Doc, st settings.Settings, cons ConstraintSet) (*TextView, error) {
+	d, err := diffDocs(left, right, st, cons)
 	if err != nil {
 		return nil, err
 	}
@@ -138,8 +145,9 @@ func textView(left, right *editor.Doc, st settings.Settings) (*TextView, error) 
 	}, nil
 }
 
-// diffDocs compares the current text of two docs.
-func diffDocs(left, right *editor.Doc, st settings.Settings) (*DiffData, error) {
+// diffDocs compares the current text of two docs with the given
+// alignments and isolations (which must already be sanitized for them).
+func diffDocs(left, right *editor.Doc, st settings.Settings, cons ConstraintSet) (*DiffData, error) {
 	lf, rf := left.File(), right.File()
 	alg, err := diff.ParseAlgorithm(st.Algorithm)
 	if err != nil {
@@ -147,24 +155,26 @@ func diffDocs(left, right *editor.Doc, st settings.Settings) (*DiffData, error) 
 	}
 	start := time.Now()
 	lin, rin := rules.Input(lf, st.Compare), rules.Input(rf, st.Compare)
-	ops, err := diff.Compare(lin, rin, diff.Options{Algorithm: alg})
+	dc := cons.toDiff()
+	ops, err := diff.Compare(lin, rin, diff.Options{Algorithm: alg, Constraints: dc})
 	if err != nil {
 		return nil, err
 	}
-	rows := diff.Align(ops, lf.Lines, rf.Lines)
+	rows := diff.AlignWith(ops, lf.Lines, rf.Lines, dc)
 	if g, err := diff.ParseGranularity(st.Intraline); err == nil {
 		diff.AddIntraline(rows, g)
 	}
 	hunks := diff.Hunks(rows)
 	v := &DiffData{
-		Algorithm:  alg.String(),
-		DiffMillis: float64(time.Since(start).Microseconds()) / 1000,
-		Identical:  rules.SameContent(lin, rin),
-		Rows:       make([][4]int, len(rows)),
-		Spans:      []RowSpans{},
-		Hunks:      make([][3]int, 0, len(hunks)),
-		LeftDirty:  left.Dirty(),
-		RightDirty: right.Dirty(),
+		Algorithm:   alg.String(),
+		DiffMillis:  float64(time.Since(start).Microseconds()) / 1000,
+		Identical:   rules.SameContent(lin, rin),
+		Rows:        make([][4]int, len(rows)),
+		Spans:       []RowSpans{},
+		Hunks:       make([][3]int, 0, len(hunks)),
+		LeftDirty:   left.Dirty(),
+		RightDirty:  right.Dirty(),
+		Constraints: cons.nonNil(),
 	}
 	for i, r := range rows {
 		v.Rows[i][0] = int(r.Kind)

@@ -3,13 +3,14 @@
 // scrolling, navigation and copying between sides. The Svelte component
 // owns the data flow (loading, re-diffing, saving); this owns the editors.
 
+import { ConstraintModel, type Range } from "./constraints";
 import { layoutDecorations, RowHeights, rowDecorations, sideLayout, type SideLayout } from "./align";
 import { copyAll, copyAllRows, copyRows, lineCount, minimalChange, other, type Side } from "./edits";
 import { countedHunks, hiddenRows, hunkAt, type ViewFilter } from "./filter";
 import { docTop, PaneGeometry } from "./geometry";
 import { Pane, type PaneConfig, type PaneEvents } from "./pane";
 import { samePosition, setScroll, syncScroll, type ScrollMap } from "./scrollsync";
-import type { DiffData, Hunk, Row, RowSpans } from "./types";
+import type { ConstraintSet, DiffData, Hunk, Row, RowSpans } from "./types";
 
 export interface ViewConfig {
   lineHeight: number;
@@ -27,7 +28,29 @@ export interface TextPanesEvents {
   focus(side: Side): void;
   /** Scrolling or layout changed: redraw overlays (strip, overview). */
   viewport(): void;
-  contextMenu(side: Side, e: MouseEvent, row: number): void;
+  contextMenu(side: Side, e: MouseEvent, row: number, target: MenuTarget): void;
+  /** Something to tell the user (e.g. constraints dropped by an edit). */
+  notice(text: string): void;
+  /** Alignments, isolations or the pending Align With changed. */
+  constraints(): void;
+}
+
+/** What a right-click is on. */
+export interface MenuTarget {
+  /** The clicked 1-based line. */
+  line: number;
+  /** The selected lines if the click is inside a selection, else just the line. */
+  lines: Range;
+  /** The click was on a filler or collapsed bar, not a line. */
+  onGap: boolean;
+  /** The document is empty: its one line isn't a real line. */
+  empty: boolean;
+}
+
+/** The first half of an Align With: lines picked on one side. */
+export interface PendingAlign {
+  side: Side;
+  lines: Range;
 }
 
 const SIDES = [1, 2] as const;
@@ -56,6 +79,9 @@ export class TextPanes {
 
   private frame = 0;
   private unsync: () => void;
+  /** The user's alignments and isolations. */
+  readonly cons = new ConstraintModel();
+  pending: PendingAlign | null = null;
 
   constructor(
     leftEl: HTMLElement,
@@ -66,16 +92,40 @@ export class TextPanes {
     this.cfg = config;
     this.heights = new RowHeights(config.lineHeight, 0);
     const pe: PaneEvents = {
-      docChanged: (side) => this.events.edited(side),
+      docChanged: (side, changes, oldDoc, newDoc) => {
+        const dropped = this.cons.mapSide(side, changes, oldDoc, newDoc);
+        if (this.pending?.side === side) this.pending = null;
+        this.refreshMarkers();
+        this.events.constraints();
+        if (dropped) {
+          const what = dropped === 1 ? "An alignment or isolation was" : `${dropped} alignments or isolations were`;
+          this.events.notice(`${what} removed because ${dropped === 1 ? "its line was" : "their lines were"} deleted.`);
+        }
+        this.events.edited(side);
+      },
       selection: (side) => this.events.cursor(side, this.cursorRow(side)),
       focus: (side) => this.events.focus(side),
       geometry: () => this.schedule(),
       contextMenu: (side, e, pos) => {
         const pane = this.pane(side);
-        const sel = pane.view.state.selection.main;
-        if (pos < sel.from || pos > sel.to) pane.view.dispatch({ selection: { anchor: pos } });
-        const num = pane.view.state.doc.lineAt(pos).number;
-        this.events.contextMenu(side, e, this.rowOfLine(side, num));
+        const doc = pane.view.state.doc;
+        let sel = pane.view.state.selection.main;
+        const inSel = !sel.empty && pos >= sel.from && pos <= sel.to;
+        if (!inSel) {
+          pane.view.dispatch({ selection: { anchor: pos } });
+          sel = pane.view.state.selection.main;
+        }
+        const num = doc.lineAt(pos).number;
+        let lines: Range = [num, num];
+        if (inSel) {
+          const first = doc.lineAt(sel.from).number;
+          let last = doc.lineAt(sel.to).number;
+          // A selection ending at the start of a line doesn't include it.
+          if (last > first && doc.line(last).from === sel.to) last--;
+          lines = [first, last];
+        }
+        const onGap = !!(e.target as Element | null)?.closest?.(".cm-gap");
+        this.events.contextMenu(side, e, this.rowOfLine(side, num), { line: num, lines, onGap, empty: doc.length === 0 });
       },
     };
     this.panes = [new Pane(leftEl, 1, pe, [], this.paneConfig(1)), new Pane(rightEl, 2, pe, [], this.paneConfig(2))];
@@ -91,17 +141,83 @@ export class TextPanes {
     return { readOnly: this.cfg.readOnly[side - 1]!, wrap: this.cfg.wrap, whitespace: this.cfg.whitespace, tabWidth: this.cfg.tabWidth };
   }
 
-  /** Loads both documents and their diff. */
+  /** Loads both documents and their diff (with its constraints). */
   load(left: string[], right: string[], d: DiffData) {
     this.panes[0].setDoc(left, this.paneConfig(1));
     this.panes[1].setDoc(right, this.paneConfig(2));
+    this.pending = null;
+    this.cons.load(d.constraints);
     this.setDiff(d);
   }
 
   /** Replaces one side's document (a reload of that side) and the diff. */
   loadSide(side: Side, lines: string[], d: DiffData) {
     this.pane(side).setDoc(lines, this.paneConfig(side));
+    this.pending = null;
+    this.cons.load(d.constraints);
     this.setDiff(d);
+  }
+
+  // --- alignments and isolations (Phase 4) ---
+
+  /** The constraints to send with a re-diff. */
+  constraintsJSON(): ConstraintSet {
+    return this.cons.toJSON();
+  }
+
+  /** Starts Align With: the lines on this side wait for a pick on the other. */
+  startAlign(side: Side, lines: Range) {
+    this.pending = { side, lines };
+    this.refreshMarkers();
+    this.events.constraints();
+  }
+
+  cancelAlign() {
+    if (!this.pending) return;
+    this.pending = null;
+    this.refreshMarkers();
+    this.events.constraints();
+  }
+
+  /** Finishes Align With with lines on the other side; returns how many older constraints it replaced. */
+  finishAlign(side: Side, lines: Range): number {
+    const p = this.pending;
+    if (!p || p.side === side) return 0;
+    const [left, right] = side === 2 ? [p.lines, lines] : [lines, p.lines];
+    this.pending = null;
+    return this.changed(this.cons.addAnchor(left, right));
+  }
+
+  isolate(side: Side, lines: Range): number {
+    return this.changed(this.cons.addIsolation(side, lines));
+  }
+
+  removeConstraint(id: number) {
+    this.cons.remove(id);
+    this.changed(0);
+  }
+
+  clearConstraints() {
+    this.cons.clear();
+    this.pending = null;
+    this.changed(0);
+  }
+
+  private changed(n: number): number {
+    this.refreshMarkers();
+    this.events.constraints();
+    return n;
+  }
+
+  /** Redraws both panes' gutter markers. */
+  refreshMarkers() {
+    for (const s of SIDES) {
+      const m = this.cons.markers(s);
+      if (this.pending?.side === s) {
+        for (let n = this.pending.lines[0]; n <= this.pending.lines[1]; n++) m.set(n, "mk-pending");
+      }
+      this.pane(s).setMarkers(m);
+    }
   }
 
   /** Current document versions, to send with a re-diff request. */
@@ -120,6 +236,7 @@ export class TextPanes {
     this.spans = d.spans;
     this.hunks = d.hunks;
     this.rowsVersion = this.versions();
+    this.refreshMarkers();
     this.natural = [new Float64Array(d.rows.length).fill(NaN), new Float64Array(d.rows.length).fill(NaN)];
     this.pads = [new Map(), new Map()];
     this.rowH = null;

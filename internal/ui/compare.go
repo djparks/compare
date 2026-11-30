@@ -24,6 +24,8 @@ type textCompare struct {
 	// seen is the disk content last reported as changed, so one external
 	// change isn't reported again on every later event.
 	seen [2][]byte
+	// cons are the alignments and isolations in effect (sanitized).
+	cons ConstraintSet
 }
 
 // FileChange is the "file-changed" event: a compared file changed on disk
@@ -73,6 +75,19 @@ func (a *App) CompareText(left, right string) (*TextView, error) {
 		return v, nil // binary: nothing to edit
 	}
 	c := &textCompare{docs: [2]*editor.Doc{ld, rd}}
+	// Restore the pair's alignments and isolations from last time.
+	if stored, swapped, err := a.sessions.Load(left, right); err == nil && !stored.IsZero() {
+		cons, dropped := resolveConstraints(stored, ld.Lines(), rd.Lines(), swapped)
+		if !cons.empty() {
+			nv, err := textView(ld, rd, st, cons)
+			if err != nil {
+				return nil, err
+			}
+			v = nv
+			c.cons = cons
+		}
+		v.Notice = droppedNotice(dropped, "from last time couldn't be found in the files")
+	}
 	a.mu.Lock()
 	a.nextID++
 	v.ID = a.nextID
@@ -85,7 +100,9 @@ func (a *App) CompareText(left, right string) (*TextView, error) {
 	return v, nil
 }
 
-// CloseText forgets a comparison (its tab closed or reloaded).
+// CloseText forgets a comparison (its tab closed or reloaded). Its
+// alignments and isolations are remembered for the next time the same files
+// are compared.
 func (a *App) CloseText(id int) {
 	a.mu.Lock()
 	c := a.compares[id]
@@ -93,6 +110,7 @@ func (a *App) CloseText(id int) {
 	a.mu.Unlock()
 	if c != nil {
 		c.mu.Lock()
+		a.remember(c)
 		for i := range c.stop {
 			if c.stop[i] != nil {
 				c.stop[i]()
@@ -104,10 +122,12 @@ func (a *App) CloseText(id int) {
 }
 
 // TextEdit carries edited text for Rediff: the whole text of each side that
-// changed (lines joined with "\n"), or null for an unchanged side.
+// changed (lines joined with "\n"), or null for an unchanged side; and the
+// alignments and isolations, by current line numbers, or null to keep them.
 type TextEdit struct {
-	Left  *string `json:"left"`
-	Right *string `json:"right"`
+	Left        *string        `json:"left"`
+	Right       *string        `json:"right"`
+	Constraints *ConstraintSet `json:"constraints"`
 }
 
 // Rediff applies edits and compares the current texts again with the
@@ -125,8 +145,25 @@ func (a *App) Rediff(id int, edit TextEdit) (*DiffData, error) {
 	if edit.Right != nil {
 		c.docs[1].SetText(*edit.Right)
 	}
+	dropped := 0
+	if edit.Constraints != nil {
+		c.cons, dropped = edit.Constraints.sanitize(len(c.docs[0].Lines()), len(c.docs[1].Lines()))
+		a.remember(c)
+	}
 	st, _ := a.store.Settings()
-	return diffDocs(c.docs[0], c.docs[1], st)
+	d, err := diffDocs(c.docs[0], c.docs[1], st, c.cons)
+	if err != nil {
+		return nil, err
+	}
+	d.Notice = droppedNotice(dropped, "no longer fit the files")
+	return d, nil
+}
+
+// remember stores c's constraints for its pair of files. c.mu must be held.
+// Storing is best effort: failing to remember shouldn't fail an edit.
+func (a *App) remember(c *textCompare) {
+	l, r := c.docs[0], c.docs[1]
+	_ = a.sessions.Save(l.Path(), r.Path(), c.cons.refs(l.Lines(), r.Lines()))
 }
 
 // SaveResult describes a side after saving or a format change.
@@ -158,6 +195,7 @@ func (a *App) SaveText(id int, side, path string) (*SaveResult, error) {
 		a.watchSide(id, c, i)
 		a.addRecent(settings.Text, c.docs[0].Path(), c.docs[1].Path())
 	}
+	a.remember(c)
 	return &SaveResult{Info: docInfo(d), Dirty: d.Dirty()}, nil
 }
 
@@ -201,7 +239,7 @@ func (a *App) SetFormat(id int, side, encoding string, bom bool, lineEnding stri
 		}
 	}
 	st, _ := a.store.Settings()
-	dd, err := diffDocs(c.docs[0], c.docs[1], st)
+	dd, err := diffDocs(c.docs[0], c.docs[1], st, c.cons)
 	if err != nil {
 		return nil, err
 	}
@@ -257,15 +295,21 @@ func (a *App) ReloadText(id int, side, encoding string) (*TextView, error) {
 		}
 		files[i] = f
 	}
+	// Constraints follow their lines' content into the reloaded text.
+	refs := c.cons.refs(c.docs[0].Lines(), c.docs[1].Lines())
 	for i, f := range files {
 		c.docs[i].Replace(f)
 		c.seen[i] = nil
 	}
-	v, err := textView(c.docs[0], c.docs[1], st)
+	cons, dropped := resolveConstraints(refs, c.docs[0].Lines(), c.docs[1].Lines(), false)
+	c.cons = cons
+	a.remember(c)
+	v, err := textView(c.docs[0], c.docs[1], st, cons)
 	if err != nil {
 		return nil, err
 	}
 	v.ID = id
+	v.Notice = droppedNotice(dropped, "couldn't be found in the reloaded file")
 	return v, nil
 }
 

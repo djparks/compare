@@ -18,6 +18,7 @@ import (
 
 	"github.com/wailsapp/wails/v2/pkg/runtime"
 
+	"compare/internal/session"
 	"compare/internal/settings"
 	"compare/internal/watch"
 )
@@ -38,12 +39,14 @@ type App struct {
 	watcher  *watch.Watcher // started on first use; nil if unavailable
 	// emit sends an event to the frontend; replaced in tests.
 	emit func(name string, data any)
+	// sessions remembers each file pair's alignments and isolations.
+	sessions *session.Store
 }
 
 // New returns the app for the given settings store and command-line paths
 // (zero, one or two).
 func New(store *settings.Store, args []string, version string) *App {
-	a := &App{store: store, args: args, version: version, compares: map[int]*textCompare{}}
+	a := &App{store: store, args: args, version: version, compares: map[int]*textCompare{}, sessions: session.Open(store.Dir())}
 	a.emit = func(name string, data any) {
 		if a.ctx != nil {
 			runtime.EventsEmit(a.ctx, name, data)

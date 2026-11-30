@@ -186,13 +186,13 @@ func TestValidate(t *testing.T) {
 		c    Constraints
 		want error
 	}{
-		{"ok", Constraints{Anchors: []Anchor{{0, 1}, {2, 3}}, Isolations: []Isolation{{Left, 1, 2}}}, nil},
-		{"anchor out of range", Constraints{Anchors: []Anchor{{5, 0}}}, ErrOutOfRange},
-		{"negative anchor", Constraints{Anchors: []Anchor{{-1, 0}}}, ErrOutOfRange},
-		{"crossing", Constraints{Anchors: []Anchor{{0, 3}, {2, 1}}}, ErrAnchorsCross},
-		{"shared left line", Constraints{Anchors: []Anchor{{1, 1}, {1, 2}}}, ErrAnchorsOverlap},
-		{"shared right line", Constraints{Anchors: []Anchor{{0, 2}, {1, 2}}}, ErrAnchorsOverlap},
-		{"anchor isolated", Constraints{Anchors: []Anchor{{1, 1}}, Isolations: []Isolation{{Right, 0, 2}}}, ErrAnchorIsolated},
+		{"ok", Constraints{Anchors: []Anchor{{Left: 0, Right: 1}, {Left: 2, Right: 3}}, Isolations: []Isolation{{Left, 1, 2}}}, nil},
+		{"anchor out of range", Constraints{Anchors: []Anchor{{Left: 5, Right: 0}}}, ErrOutOfRange},
+		{"negative anchor", Constraints{Anchors: []Anchor{{Left: -1, Right: 0}}}, ErrOutOfRange},
+		{"crossing", Constraints{Anchors: []Anchor{{Left: 0, Right: 3}, {Left: 2, Right: 1}}}, ErrAnchorsCross},
+		{"shared left line", Constraints{Anchors: []Anchor{{Left: 1, Right: 1}, {Left: 1, Right: 2}}}, ErrAnchorsOverlap},
+		{"shared right line", Constraints{Anchors: []Anchor{{Left: 0, Right: 2}, {Left: 1, Right: 2}}}, ErrAnchorsOverlap},
+		{"anchor isolated", Constraints{Anchors: []Anchor{{Left: 1, Right: 1}}, Isolations: []Isolation{{Right, 0, 2}}}, ErrAnchorIsolated},
 		{"empty isolation", Constraints{Isolations: []Isolation{{Left, 2, 2}}}, ErrEmptyIsolation},
 		{"isolation out of range", Constraints{Isolations: []Isolation{{Right, 3, 9}}}, ErrOutOfRange},
 	}
@@ -246,7 +246,7 @@ func TestConstraintsRandom(t *testing.T) {
 			if la >= len(a) || lb >= len(b) {
 				break
 			}
-			c.Anchors = append(c.Anchors, Anchor{la, lb})
+			c.Anchors = append(c.Anchors, Anchor{Left: la, Right: lb})
 			la, lb = la+1, lb+1
 		}
 		// Isolations on lines that aren't anchored.
@@ -313,7 +313,7 @@ func TestSkipRandom(t *testing.T) {
 		b, skipB := gen()
 		var c *Constraints
 		if len(a) > 0 && len(b) > 0 && r.Intn(2) == 0 {
-			c = &Constraints{Anchors: []Anchor{{r.Intn(len(a)), r.Intn(len(b))}}}
+			c = &Constraints{Anchors: []Anchor{{Left: r.Intn(len(a)), Right: r.Intn(len(b))}}}
 			if r.Intn(2) == 0 {
 				side, n := Left, len(a)
 				if r.Intn(2) == 0 {
@@ -362,4 +362,158 @@ func rowPairs(rows []AlignedRow, l, r int) bool {
 		}
 	}
 	return false
+}
+
+// blockRegionOK checks a block anchor's promise in the rows: the rows from
+// the first to the last line of either block hold only lines of the two
+// blocks (or filler), so nothing outside a block shares a row with anything
+// inside, and the blocks start together.
+func blockRegionOK(rows []AlignedRow, an Anchor) error {
+	le, re := an.Ends()
+	inL := func(n int) bool { return n-1 >= an.Left && n-1 < le }
+	inR := func(n int) bool { return n-1 >= an.Right && n-1 < re }
+	first, last := -1, -1
+	for i, row := range rows {
+		if (row.Left != nil && inL(row.Left.Num)) || (row.Right != nil && inR(row.Right.Num)) {
+			if first < 0 {
+				first = i
+			}
+			last = i
+		}
+	}
+	if first < 0 {
+		return fmt.Errorf("block %+v not in rows", an)
+	}
+	for i := first; i <= last; i++ {
+		row := rows[i]
+		if row.Left != nil && !inL(row.Left.Num) {
+			return fmt.Errorf("row %d: left line %d outside block %+v", i, row.Left.Num, an)
+		}
+		if row.Right != nil && !inR(row.Right.Num) {
+			return fmt.Errorf("row %d: right line %d outside block %+v", i, row.Right.Num, an)
+		}
+	}
+	return nil
+}
+
+// Aligning a block with a block: here the left's "b c" is aligned with the
+// right's "c x b". Unconstrained, "a" and "d" frame the change; the block
+// keeps everything inside it, and its lines are matched by the diff.
+func TestAnchorBlock(t *testing.T) {
+	a := split("a,b,c,d")
+	b := split("a,c,x,b,d")
+	an := Anchor{Left: 1, LeftEnd: 3, Right: 1, RightEnd: 4}
+	c := &Constraints{Anchors: []Anchor{an}}
+	rows := alignWith(t, a, b, c)
+	ops, _ := LinesWith(a, b, c)
+	if err := blockRegionOK(AlignWith(ops, a, b, c), an); err != nil {
+		t.Fatalf("%v\n%s", err, strings.Join(rows, "\n"))
+	}
+	if rows[0] != "same a|a" || rows[len(rows)-1] != "same d|d" {
+		t.Errorf("block leaked outside its edges:\n%s", strings.Join(rows, "\n"))
+	}
+
+	// A block next to a run that would otherwise pair across its edge:
+	// left "p" (outside) must not share a row with right "q" (inside).
+	a = split("p,k")
+	b = split("q,k")
+	an = Anchor{Left: 1, LeftEnd: 2, Right: 0, RightEnd: 2}
+	c = &Constraints{Anchors: []Anchor{an}}
+	got := alignWith(t, a, b, c)
+	want := []string{"left-only p|-", "right-only -|q", "same k|k"}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("rows = %q, want %q", got, want)
+	}
+}
+
+func TestValidateBlocks(t *testing.T) {
+	tests := []struct {
+		name string
+		c    Constraints
+		want error
+	}{
+		{"block ok", Constraints{Anchors: []Anchor{{Left: 0, LeftEnd: 2, Right: 1, RightEnd: 4}}}, nil},
+		{"block then anchor", Constraints{Anchors: []Anchor{{Left: 0, LeftEnd: 2, Right: 0, RightEnd: 2}, {Left: 2, Right: 2}}}, nil},
+		{"empty block", Constraints{Anchors: []Anchor{{Left: 2, LeftEnd: 2, Right: 0, RightEnd: 1}}}, ErrEmptyAnchor},
+		{"block past end", Constraints{Anchors: []Anchor{{Left: 2, LeftEnd: 9, Right: 0}}}, ErrOutOfRange},
+		{"anchor inside block", Constraints{Anchors: []Anchor{{Left: 0, LeftEnd: 3, Right: 0, RightEnd: 1}, {Left: 2, Right: 3}}}, ErrAnchorsOverlap},
+		{"blocks overlap on the right", Constraints{Anchors: []Anchor{{Left: 0, Right: 0, RightEnd: 3}, {Left: 1, Right: 2}}}, ErrAnchorsOverlap},
+		{"blocks cross", Constraints{Anchors: []Anchor{{Left: 0, LeftEnd: 2, Right: 2, RightEnd: 4}, {Left: 2, Right: 0}}}, ErrAnchorsCross},
+		{"isolated line in block", Constraints{Anchors: []Anchor{{Left: 0, LeftEnd: 3, Right: 0}}, Isolations: []Isolation{{Left, 2, 3}}}, ErrAnchorIsolated},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			err := tt.c.Validate(4, 4)
+			if !errors.Is(err, tt.want) || (tt.want == nil) != (err == nil) {
+				t.Errorf("Validate() = %v, want %v", err, tt.want)
+			}
+		})
+	}
+}
+
+// Random block and single anchors with isolations: every invariant holds,
+// single anchors share a row, and blocks keep to their region.
+func TestBlocksRandom(t *testing.T) {
+	r := rand.New(rand.NewSource(5))
+	gen := func() []string {
+		s := make([]string, 1+r.Intn(30))
+		for i := range s {
+			s[i] = string(rune('a' + r.Intn(4)))
+		}
+		return s
+	}
+	for iter := 0; iter < 3000; iter++ {
+		a, b := gen(), gen()
+		c := &Constraints{}
+		la, lb := 0, 0
+		for r.Intn(3) > 0 {
+			la += r.Intn(4)
+			lb += r.Intn(4)
+			an := Anchor{Left: la, Right: lb}
+			if r.Intn(2) == 0 { // a block
+				an.LeftEnd, an.RightEnd = la+1+r.Intn(4), lb+1+r.Intn(4)
+			}
+			le, re := an.Ends()
+			if le > len(a) || re > len(b) {
+				break
+			}
+			c.Anchors = append(c.Anchors, an)
+			la, lb = le, re
+		}
+		for k := r.Intn(3); k > 0; k-- {
+			side := Side(r.Intn(2))
+			n := len(a)
+			if side == Right {
+				n = len(b)
+			}
+			line := r.Intn(n)
+			iso := Isolation{side, line, line + 1}
+			c.Isolations = append(c.Isolations, iso)
+			if c.Validate(len(a), len(b)) != nil {
+				c.Isolations = c.Isolations[:len(c.Isolations)-1]
+			}
+		}
+		alg := Algorithm(iter % 2)
+		ops, err := Compare(Input{Keys: a}, Input{Keys: b}, Options{Algorithm: alg, Constraints: c})
+		if err != nil {
+			t.Fatalf("valid constraints rejected: %v\n%+v", err, c)
+		}
+		apply(t, ops, a, b)
+		rows := AlignWith(ops, a, b, c)
+		checkRows(t, rows, a, b)
+		for _, an := range c.Anchors {
+			if an.Single() {
+				if !rowPairs(rows, an.Left+1, an.Right+1) {
+					t.Fatalf("anchor %+v not on one row", an)
+				}
+			} else if err := blockRegionOK(rows, an); err != nil {
+				t.Fatalf("%v\na=%q b=%q\n%s", err, a, b, strings.Join(rowStrings(rows), "\n"))
+			}
+		}
+		for _, row := range rows {
+			if row.Left != nil && row.Right != nil && (c.isolated(Left, row.Left.Num-1) || c.isolated(Right, row.Right.Num-1)) {
+				t.Fatalf("isolated line paired: %+v", row)
+			}
+		}
+	}
 }

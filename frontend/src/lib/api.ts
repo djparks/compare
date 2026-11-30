@@ -5,6 +5,7 @@
 // generated wailsjs bindings, so the frontend builds without a Wails run.
 
 import type {
+  ConstraintSet,
   DiffData,
   FileChange,
   FormatChange,
@@ -23,7 +24,10 @@ interface Backend {
   Classify(left: string, right: string): Promise<Kind>;
   CompareText(left: string, right: string): Promise<TextView>;
   CloseText(id: number): Promise<void>;
-  Rediff(id: number, edit: { left: string | null; right: string | null }): Promise<DiffData>;
+  Rediff(
+    id: number,
+    edit: { left: string | null; right: string | null; constraints: ConstraintSet | null },
+  ): Promise<DiffData>;
   SaveText(id: number, side: SideName, path: string): Promise<SaveResult>;
   SetFormat(id: number, side: SideName, encoding: string, bom: boolean, lineEnding: string): Promise<FormatChange>;
   ReloadText(id: number, side: SideName | "both", encoding: string): Promise<TextView>;
@@ -76,7 +80,8 @@ export const api = {
   classify: (left: string, right: string) => call((b) => b.Classify(left, right)),
   compareText: (left: string, right: string) => call((b) => b.CompareText(left, right)),
   closeText: (id: number) => call((b) => b.CloseText(id)),
-  rediff: (id: number, left: string | null, right: string | null) => call((b) => b.Rediff(id, { left, right })),
+  rediff: (id: number, left: string | null, right: string | null, constraints: ConstraintSet | null = null) =>
+    call((b) => b.Rediff(id, { left, right, constraints })),
   saveText: (id: number, side: SideName, path = "") => call((b) => b.SaveText(id, side, path)),
   setFormat: (id: number, side: SideName, encoding: string, bom: boolean, lineEnding: string) =>
     call((b) => b.SetFormat(id, side, encoding, bom, lineEnding)),

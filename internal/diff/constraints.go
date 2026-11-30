@@ -21,14 +21,41 @@ func (s Side) String() string {
 	return "right"
 }
 
-// Anchor forces a left line and a right line onto the same row (Beyond
-// Compare's "Align With"). Line numbers are 0-based indexes.
+// Anchor is Beyond Compare's "Align With". Line numbers are 0-based
+// indexes.
 //
-// If the two lines are equal they form a same row; otherwise a changed row.
-// Lines before the anchor are only ever matched with lines before it on the
-// other side, and likewise after it.
+// A single-line anchor (the default: LeftEnd and RightEnd zero) forces line
+// Left and line Right onto the same row: a same row if they are equal,
+// otherwise a changed row.
+//
+// A block anchor aligns lines [Left, LeftEnd) with [Right, RightEnd): the
+// blocks start on the same row, and lines inside a block are only matched
+// with lines inside the other block (by the normal diff). A block of one
+// line against one line is a single-line anchor.
+//
+// Either way, lines before the anchor are only ever matched with lines
+// before it on the other side, and likewise after it.
 type Anchor struct {
-	Left, Right int
+	Left, Right       int
+	LeftEnd, RightEnd int // exclusive ends; 0 means one line
+}
+
+// Ends returns the exclusive end of the anchor on each side.
+func (an Anchor) Ends() (left, right int) {
+	left, right = an.LeftEnd, an.RightEnd
+	if left == 0 {
+		left = an.Left + 1
+	}
+	if right == 0 {
+		right = an.Right + 1
+	}
+	return left, right
+}
+
+// Single reports whether the anchor pairs exactly one line with one line.
+func (an Anchor) Single() bool {
+	l, r := an.Ends()
+	return l == an.Left+1 && r == an.Right+1
 }
 
 // Isolation stops lines from being paired with anything (Beyond Compare's
@@ -54,6 +81,7 @@ var (
 	ErrAnchorsOverlap = errors.New("anchors share a line")
 	ErrAnchorIsolated = errors.New("line is both anchored and isolated")
 	ErrEmptyIsolation = errors.New("empty isolation range")
+	ErrEmptyAnchor    = errors.New("empty alignment block")
 )
 
 // IsZero reports whether c has no anchors and no isolations.
@@ -86,24 +114,36 @@ func (c *Constraints) Validate(nLeft, nRight int) error {
 
 	anchors := c.sortedAnchors()
 	for i, an := range anchors {
-		if an.Left < 0 || an.Left >= nLeft || an.Right < 0 || an.Right >= nRight {
+		le, re := an.Ends()
+		if le <= an.Left || re <= an.Right {
+			return fmt.Errorf("diff: %w: left %d / right %d", ErrEmptyAnchor, an.Left+1, an.Right+1)
+		}
+		if an.Left < 0 || le > nLeft || an.Right < 0 || re > nRight {
 			return fmt.Errorf("diff: %w: anchor left %d / right %d (files have %d / %d lines)",
 				ErrOutOfRange, an.Left+1, an.Right+1, nLeft, nRight)
 		}
-		if c.isolated(Left, an.Left) || c.isolated(Right, an.Right) {
-			return fmt.Errorf("diff: %w: anchor left %d / right %d", ErrAnchorIsolated, an.Left+1, an.Right+1)
+		for l := an.Left; l < le; l++ {
+			if c.isolated(Left, l) {
+				return fmt.Errorf("diff: %w: anchor left %d / right %d", ErrAnchorIsolated, an.Left+1, an.Right+1)
+			}
+		}
+		for r := an.Right; r < re; r++ {
+			if c.isolated(Right, r) {
+				return fmt.Errorf("diff: %w: anchor left %d / right %d", ErrAnchorIsolated, an.Left+1, an.Right+1)
+			}
 		}
 		if i == 0 {
 			continue
 		}
 		prev := anchors[i-1]
+		ple, pre := prev.Ends()
 		switch {
-		case an.Left == prev.Left || an.Right == prev.Right:
-			return fmt.Errorf("diff: %w: left %d / right %d and left %d / right %d",
-				ErrAnchorsOverlap, prev.Left+1, prev.Right+1, an.Left+1, an.Right+1)
 		case an.Right < prev.Right:
 			return fmt.Errorf("diff: %w: left %d / right %d and left %d / right %d",
 				ErrAnchorsCross, prev.Left+1, prev.Right+1, an.Left+1, an.Right+1)
+		case an.Left < ple || an.Right < pre:
+			return fmt.Errorf("diff: %w: left %d / right %d and left %d / right %d",
+				ErrAnchorsOverlap, prev.Left+1, prev.Right+1, an.Left+1, an.Right+1)
 		}
 	}
 	return nil
@@ -219,14 +259,18 @@ func Compare(left, right Input, o Options) ([]Op, error) {
 	prevA, prevB := 0, 0
 	for _, an := range c.sortedAnchors() {
 		s.segment(prevA, an.Left, prevB, an.Right)
-		if ia[an.Left] == ib[an.Right] {
+		le, re := an.Ends()
+		switch {
+		case !an.Single():
+			s.segment(an.Left, le, an.Right, re) // the blocks only against each other
+		case ia[an.Left] == ib[an.Right]:
 			s.ops = append(s.ops, Op{Kind: OpEqual, A: an.Left, B: an.Right})
-		} else {
+		default:
 			// Kept adjacent and in this order; AlignWith recognizes the pair
 			// by the anchored left line and puts both on one row.
 			s.ops = append(s.ops, Op{Kind: OpDelete, A: an.Left, B: an.Right}, Op{Kind: OpInsert, A: an.Left + 1, B: an.Right})
 		}
-		prevA, prevB = an.Left+1, an.Right+1
+		prevA, prevB = le, re
 	}
 	s.segment(prevA, len(a), prevB, len(b))
 	return s.ops, nil

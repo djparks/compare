@@ -103,6 +103,9 @@ In the app:
 | Show All / Diffs / Same / Context, Minor | Toolbar filters (Minor counts ignored differences as differences) |
 | Wrap, show whitespace, line details | Toolbar toggles (saved in settings) |
 | Read-only side | 🔒 next to the path |
+| Align With | Right-click a line (or select lines) → **Align With…**, then right-click the partner line(s) on the other side → **Align With …**. Esc cancels. A purple bar marks aligned lines. |
+| Isolate | Right-click a line (or selection) → **Isolate**: it is never paired with anything. An orange bracket marks it. |
+| Remove or clear | Right-click a marked line → **Remove Alignment / Remove Isolation**, or **Clear** in the status bar. Alignments and isolations are remembered for the pair of files and follow their lines through edits. |
 | Reload both files | F5 or ⌘R (asks first if there are unsaved edits) |
 | Close tab / next tab | ⌘W / Ctrl+Tab |
 | Settings (theme, font, ignore options, algorithm) | ⚙ or ⌘, |

@@ -132,6 +132,9 @@ func Open(dir string) *Store {
 	return &Store{dir: dir}
 }
 
+// Dir is the folder the store keeps its files in.
+func (s *Store) Dir() string { return s.dir }
+
 // DefaultDir is os.UserConfigDir()/gocompare.
 func DefaultDir() (string, error) {
 	base, err := os.UserConfigDir()

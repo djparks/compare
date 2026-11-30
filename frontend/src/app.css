@@ -17,6 +17,8 @@
   --intra-minor: #e4e7eb;
   --filler: #8c959f;
   --drop: rgba(9, 105, 218, 0.12);
+  --anchor: #8250df;
+  --iso: #bc4c00;
 
   --code-font: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
   --code-size: 13px;
@@ -41,6 +43,8 @@
     --intra-minor: #30363d;
     --filler: #6e7681;
     --drop: rgba(68, 147, 248, 0.18);
+    --anchor: #a371f7;
+    --iso: #f0883e;
     color-scheme: dark;
   }
 }
@@ -61,6 +65,8 @@
   --intra-minor: #30363d;
   --filler: #6e7681;
   --drop: rgba(68, 147, 248, 0.18);
+  --anchor: #a371f7;
+  --iso: #f0883e;
   color-scheme: dark;
 }
 
@@ -225,4 +231,51 @@ button.icon {
 }
 .pane .cm-highlightSpace {
   background-image: radial-gradient(circle at 50% 55%, var(--muted) 15%, transparent 5%);
+}
+
+/* Alignment and isolation markers (Phase 4), in their own gutter left of
+   the line numbers. Aligned lines get a bar; isolated lines a bracket, as
+   in Beyond Compare; a line waiting for its Align With partner, stripes. */
+.pane .cm-constraint-gutter .cm-gutterElement {
+  padding: 0;
+}
+.pane .cm-constraint-gutter .mk {
+  display: block;
+  width: 7px;
+  height: 100%;
+  margin: 0 2px 0 3px;
+  box-sizing: border-box;
+}
+.pane .mk-anchor {
+  background: var(--anchor);
+}
+.pane .mk-anchor.mk-first,
+.pane .mk-anchor.mk-single {
+  border-top-left-radius: 3px;
+  border-top-right-radius: 3px;
+  margin-top: 2px;
+  height: calc(100% - 2px);
+}
+.pane .mk-anchor.mk-last,
+.pane .mk-anchor.mk-single {
+  border-bottom-left-radius: 3px;
+  border-bottom-right-radius: 3px;
+}
+.pane .mk-anchor.mk-single {
+  height: calc(100% - 4px);
+}
+.pane .mk-iso {
+  border-left: 2px solid var(--iso);
+}
+.pane .mk-iso.mk-first,
+.pane .mk-iso.mk-single {
+  border-top: 2px solid var(--iso);
+}
+.pane .mk-iso.mk-last,
+.pane .mk-iso.mk-single {
+  border-bottom: 2px solid var(--iso);
+}
+.pane .mk-pending {
+  background: repeating-linear-gradient(135deg, var(--accent) 0 3px, transparent 3px 6px);
+  outline: 1px solid var(--accent);
 }

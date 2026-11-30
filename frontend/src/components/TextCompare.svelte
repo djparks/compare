@@ -10,7 +10,8 @@
   import type { MenuEntry } from "../lib/menu";
   import { app, errorText } from "../lib/state.svelte";
   import type { CompareTab } from "../lib/tabs";
-  import { TextPanes, type ViewConfig } from "../lib/textpanes";
+  import { describeRange, type Range } from "../lib/constraints";
+  import { TextPanes, type MenuTarget, type ViewConfig } from "../lib/textpanes";
   import type { DiffData, FileChange, FileInfo, SideName, TextView } from "../lib/types";
   import ContextMenu from "./ContextMenu.svelte";
   import FileInfoBar from "./FileInfoBar.svelte";
@@ -50,6 +51,8 @@
   let focusSide = $state<Side>(1);
   /** Bumped whenever rows or the filter change, so derived UI recomputes. */
   let rev = $state(0);
+  /** Bumped when alignments, isolations or a pending Align With change. */
+  let consRev = $state(0);
   let banners = $state<Partial<Record<SideName, FileChange>>>({});
   let menu = $state<{ x: number; y: number; items: MenuEntry[]; side: Side } | null>(null);
   let strip = $state<{ i: number; y: number; h: number }[]>([]);
@@ -160,6 +163,7 @@
   }
 
   function applyMeta(d: DiffData) {
+    if (d.notice) app.toast(d.notice, "info");
     identical = d.identical;
     algorithm = d.algorithm;
     diffMillis = d.diffMillis;
@@ -168,6 +172,11 @@
   }
 
   function applyDiff(d: DiffData) {
+    // The backend may have dropped constraints that no longer fit.
+    if (panes && JSON.stringify(d.constraints) !== JSON.stringify(panes.constraintsJSON())) {
+      panes.cons.load(d.constraints);
+      consRev++;
+    }
     panes?.setDiff(d);
     applyMeta(d);
     if (panes) cursorRow = panes.cursorRow(focusSide);
@@ -200,7 +209,7 @@
     const l = sides.has(1) ? panes.pane(1).text() : null;
     const r = sides.has(2) ? panes.pane(2).text() : null;
     try {
-      const d = await api.rediff(id, l, r);
+      const d = await api.rediff(id, l, r, panes.constraintsJSON());
       const now = panes.versions();
       // Edited again meanwhile: a newer re-diff is already scheduled.
       if (now[0] === versions[0] && now[1] === versions[1]) applyDiff(d);
@@ -411,9 +420,106 @@
     }
   }
 
+  // --- alignments and isolations (Phase 4) ----------------------------------
+
+  const cap = (s: string) => s[0]!.toUpperCase() + s.slice(1);
+
+  /** Applies a constraint change: re-diffs, and says if older ones were replaced. */
+  function constraintsChanged(replaced = 0) {
+    consRev++;
+    if (replaced > 0) {
+      app.toast(
+        replaced === 1
+          ? "Replaced an older alignment or isolation that conflicted with the new one."
+          : `Replaced ${replaced} older alignments or isolations that conflicted with the new one.`,
+        "info",
+      );
+    }
+    void queueRediff(true);
+  }
+
+  function startAlign(side: Side, lines: Range) {
+    panes?.startAlign(side, lines);
+  }
+
+  function finishAlign(side: Side, lines: Range) {
+    if (panes) constraintsChanged(panes.finishAlign(side, lines));
+  }
+
+  function isolate(side: Side, lines: Range) {
+    if (panes) constraintsChanged(panes.isolate(side, lines));
+  }
+
+  function removeConstraint(cid: number) {
+    panes?.removeConstraint(cid);
+    constraintsChanged();
+  }
+
+  function clearConstraints() {
+    panes?.clearConstraints();
+    constraintsChanged();
+  }
+
+  let consSummary = $derived.by(() => {
+    void consRev;
+    void rev;
+    if (!panes) return { pending: "", text: "" };
+    const p = panes.pending;
+    const pending = p
+      ? `Align With: right-click ${p.lines[0] === p.lines[1] ? "a line" : "the lines"} on the ${p.side === 1 ? "right" : "left"} side and choose Align With (Esc cancels).`
+      : "";
+    const a = panes.cons.anchors.length;
+    const i = panes.cons.isolations.length;
+    const parts = [];
+    if (a) parts.push(`${a} alignment${a === 1 ? "" : "s"}`);
+    if (i) parts.push(`${i} isolation${i === 1 ? "" : "s"}`);
+    return { pending, text: parts.join(" · ") };
+  });
+
+  function constraintItems(side: Side, t: MenuTarget): MenuEntry[] {
+    const pn = panes!;
+    const usable = !!id && !t.onGap && !t.empty;
+    const why = !id ? "Not available for binary files" : t.onGap ? "Right-click a line, not a gap" : t.empty ? "The file is empty" : undefined;
+    const p = pn.pending;
+    const here = describeRange(t.lines);
+    const items: MenuEntry[] = [];
+    if (p && p.side !== side) {
+      items.push({
+        label: `Align With ${cap(NAMES[p.side])} ${cap(describeRange(p.lines))}`,
+        disabled: !usable,
+        title: why,
+        action: () => finishAlign(side, t.lines),
+      });
+    } else {
+      items.push({
+        label: t.lines[0] === t.lines[1] ? "Align With…" : `Align ${cap(here)} With…`,
+        disabled: !usable,
+        title: why ?? `Then right-click a line on the ${side === 1 ? "right" : "left"} side`,
+        action: () => startAlign(side, t.lines),
+      });
+    }
+    items.push({
+      label: t.lines[0] === t.lines[1] ? "Isolate" : `Isolate ${cap(here)}`,
+      disabled: !usable,
+      title: why ?? "Never pair these lines with anything",
+      action: () => isolate(side, t.lines),
+    });
+    const anchor = usable ? pn.cons.anchorAt(side, t.line) : undefined;
+    if (anchor) items.push({ label: "Remove Alignment", action: () => removeConstraint(anchor.id) });
+    const iso = usable ? pn.cons.isolationAt(side, t.line) : undefined;
+    if (iso) items.push({ label: "Remove Isolation", action: () => removeConstraint(iso.id) });
+    if (p) items.push({ label: "Cancel Align With", shortcut: "Esc", action: () => pn.cancelAlign() });
+    items.push({
+      label: "Clear All Alignments and Isolations",
+      disabled: pn.cons.empty,
+      action: clearConstraints,
+    });
+    return items;
+  }
+
   // --- context menu -------------------------------------------------------
 
-  function openMenu(side: Side, e: MouseEvent, row: number) {
+  function openMenu(side: Side, e: MouseEvent, row: number, target: MenuTarget) {
     const p = panes!.pane(side);
     const to = other(side);
     const dir = side === 1 ? "Right" : "Left";
@@ -426,8 +532,8 @@
       x: e.clientX,
       y: e.clientY,
       items: [
-        { label: "Align With…", disabled: true, title: phase(4) },
-        { label: "Isolate", disabled: true, title: phase(4) },
+        ...constraintItems(side, target),
+        "separator",
         { label: "Replacement…", disabled: true, title: phase(7) },
         "separator",
         {
@@ -547,6 +653,8 @@
         },
         viewport: updateOverlays,
         contextMenu: openMenu,
+        notice: (text) => app.toast(text, "info"),
+        constraints: () => consRev++,
       },
       viewConfig(),
     );
@@ -579,6 +687,10 @@
   });
 
   function onKeydown(e: KeyboardEvent) {
+    if (active && !menu && !app.question && e.key === "Escape" && panes?.pending) {
+      panes.cancelAlign();
+      return;
+    }
     if (!active || app.settingsOpen || app.question || menu || e.defaultPrevented) return;
     const mod = e.metaKey || e.ctrlKey;
     const key = e.key;
@@ -734,7 +846,16 @@
   {/if}
 
   <footer class="status">
-    <span>{status}</span>
+    {#if consSummary.pending}
+      <span class="pending">{consSummary.pending}</span>
+    {:else}
+      <span>
+        {status}
+        {#if consSummary.text && !binary && !error}
+          <span class="cons">· {consSummary.text} <button class="link" onclick={clearConstraints} title="Clear all alignments and isolations">Clear</button></span>
+        {/if}
+      </span>
+    {/if}
     {#if info[0] && !binary && !error}<span class="muted">{algorithm} · {diffMillis.toFixed(1)} ms</span>{/if}
   </footer>
 </div>
@@ -878,6 +999,21 @@
   .message.error {
     color: var(--danger);
     user-select: text;
+  }
+  .pending {
+    color: var(--accent);
+    font-weight: 600;
+  }
+  .cons {
+    color: var(--muted);
+  }
+  button.link {
+    border: none;
+    background: none;
+    padding: 0 2px;
+    color: var(--accent);
+    font-size: inherit;
+    text-decoration: underline;
   }
   .status {
     display: flex;

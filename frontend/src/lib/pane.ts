@@ -4,12 +4,24 @@
 
 import { history, historyKeymap, defaultKeymap, indentLess, indentMore, insertTab, isolateHistory } from "@codemirror/commands";
 import { indentUnit } from "@codemirror/language";
-import { Compartment, EditorState, StateEffect, StateField, type ChangeSpec, type Extension } from "@codemirror/state";
+import {
+  type ChangeSet,
+  type ChangeSpec,
+  Compartment,
+  EditorState,
+  type Extension,
+  RangeSet,
+  StateEffect,
+  StateField,
+  type Text,
+} from "@codemirror/state";
 import {
   Decoration,
   type DecorationSet,
   drawSelection,
   EditorView,
+  gutter,
+  GutterMarker,
   highlightActiveLine,
   highlightWhitespace,
   keymap,
@@ -30,7 +42,7 @@ export interface PaneConfig {
 
 export interface PaneEvents {
   /** The document changed (typing, paste, undo, copy from the other side). */
-  docChanged(side: Side): void;
+  docChanged(side: Side, changes: ChangeSet, oldDoc: Text, newDoc: Text): void;
   /** The cursor moved (or the document changed under it). */
   selection(side: Side): void;
   focus(side: Side): void;
@@ -52,6 +64,37 @@ function decoLayer() {
   });
   return { set, field };
 }
+
+/** A gutter marker for an aligned or isolated line; cls names which. */
+class ConstraintMarker extends GutterMarker {
+  constructor(readonly cls: string) {
+    super();
+    this.elementClass = cls;
+  }
+  eq(o: ConstraintMarker): boolean {
+    return o.cls === this.cls;
+  }
+  toDOM(): Node {
+    const el = document.createElement("span");
+    el.className = "mk " + this.cls;
+    return el;
+  }
+}
+
+const setMarkers = StateEffect.define<RangeSet<GutterMarker>>();
+const markerField = StateField.define<RangeSet<GutterMarker>>({
+  create: () => RangeSet.empty,
+  update(value, tr) {
+    value = value.map(tr.changes);
+    for (const e of tr.effects) if (e.is(setMarkers)) value = e.value;
+    return value;
+  },
+});
+const constraintGutter = gutter({
+  class: "cm-constraint-gutter",
+  markers: (v) => v.state.field(markerField),
+  initialSpacer: () => new ConstraintMarker("mk-spacer"),
+});
 
 /** Indent unit for a file: a tab if any line starts with one, else spaces. */
 export function indentFor(lines: string[], tabWidth: number): string {
@@ -97,6 +140,8 @@ export class Pane {
     const c = this.configExt(config);
     const side = this.side;
     const ext: Extension[] = [
+      markerField,
+      constraintGutter,
       lineNumbers(),
       history(),
       drawSelection(),
@@ -112,7 +157,7 @@ export class Pane {
       EditorView.updateListener.of((u) => {
         if (u.docChanged) {
           this.version++;
-          this.events.docChanged(side);
+          this.events.docChanged(side, u.changes, u.startState.doc, u.state.doc);
         }
         if (u.selectionSet || u.docChanged) this.events.selection(side);
         if (u.focusChanged && u.view.hasFocus) this.events.focus(side);
@@ -176,6 +221,16 @@ export class Pane {
         this.comp.tab.reconfigure(c.tab),
       ],
     });
+  }
+
+  /** Shows gutter markers: 1-based line → marker classes. */
+  setMarkers(markers: Map<number, string>) {
+    const doc = this.view.state.doc;
+    const ranges = [...markers]
+      .filter(([n]) => n >= 1 && n <= doc.lines)
+      .sort((a, b) => a[0] - b[0])
+      .map(([n, cls]) => new ConstraintMarker(cls).range(doc.line(n).from));
+    this.view.dispatch({ effects: setMarkers.of(RangeSet.of(ranges)) });
   }
 
   setRowDecorations(set: DecorationSet) {

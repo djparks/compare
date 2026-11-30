@@ -241,7 +241,7 @@ Tags used in this revision:
     - Increase Indent / Decrease Indent
 16. Detect external file changes with `fsnotify` and prompt the user to reload. Handle editors that save by writing a temp file and renaming it over the original. *(expanded)*
 
-**Status (2026-11-29): implemented, unit-tested, and every step validated in the running app by Claude (Chrome against `wails dev`; see the review table below). Native-window checks pending (see the end of this list).**
+**Status: done (2026-11-29).** Every step validated in the running app (see the review table below), including the native-window checks.
 - **New Go packages:**
   - `internal/editor`: `Doc`, one editable side. The frontend sends the whole text after edits.
     - Line endings: unchanged lines keep their own terminator, even in mixed files, and the final-newline state is kept.
@@ -312,7 +312,10 @@ Tags used in this revision:
   - A page reload in `wails dev` left comparisons registered in Go, so their unsaved edits would block quitting. `Initial()` now forgets them.
   - `wails build` failed at "Generating bindings" when `frontend/dist` was empty: the app refused to start without a built frontend even in the bindings run. That run is now recognized by its `bindings` build tag.
   - The line details pane collapsed to zero height with no current row.
-- **Still to check in the native window (user):** ⌘C/⌘V/⌘X with the new Edit menu, the quit prompt with unsaved edits, and the Save As dialog.
+- **Verified by the user in the native window (2026-11-29):**
+  - ⌘C / ⌘V / ⌘X in the panes (Edit menu): passed
+  - quit prompt with unsaved edits: passed
+  - Save As dialog: passed
 
 ## Phase 4: Align With and Isolate (Priority)
 
@@ -339,6 +342,38 @@ These are the features that make the tool smart, so budget extra time for them.
     - isolating a line in a hunk of three or more lines, where the remaining lines must re-pair
     - edits that shift constrained lines
     - golden tests that reproduce the `Gibberish/1/2/3/4` vs `Gibberish/1/2/5/4` example exactly
+
+**Status (2026-11-29): implemented, unit-tested, and checked in the running app by Claude (Chrome against `wails dev`). Waiting for the user's review.**
+- **Decisions:**
+  - **4.4 Block alignment:** the two selected blocks start on the same row, and lines inside a block are matched only with lines inside the other block (by the normal diff). A one-line-to-one-line alignment still forces the two lines onto one row, even if they differ.
+  - **4.5.3 Isolating an equal line is allowed** (kept from Phase 1). It unpairs the line from its equal partner, which becomes one-sided too.
+  - **Conflicts: newest wins, with a notice.** A new alignment replaces older ones that share a line with it or cross it, and trims isolations on its lines. A new isolation removes alignments on its lines; overlapping or adjacent isolations merge.
+  - **4.8 Persistence before Phase 8:** constraints are remembered per file pair in `constraints.json` (settings folder, 200 most recent pairs), and also found for the swapped pair. This stands in for BC's auto-saved sessions until Phase 8 folds it into real sessions.
+  - **Undo** after a constrained line was deleted brings the line back but not its constraint; the user is told when a constraint is dropped.
+- **Engine (`internal/diff`):** `Anchor` gains `LeftEnd`/`RightEnd` for blocks. `Compare` diffs a block only against its partner. `AlignWith` breaks change runs at block edges, so a line outside a block never shares a row with one inside it (a test confirmed the block tests fail without this). `Validate` handles blocks (`ErrEmptyAnchor`, overlap, cross, isolated lines inside a block).
+- **`internal/session`:** `LineRef` (text plus hashes of the 2 lines above and below), `Resolve`, which prefers matching context, then the nearest line, and refuses an ambiguous common line, plus the per-pair `Store`.
+- **`internal/ui`:** `ConstraintSet` (1-based, inclusive ranges) travels with every `Rediff`; Go sanitizes it (newest wins) and returns what it applied. `CompareText` restores the pair's constraints; `ReloadText` re-finds them by content after the file changes on disk; notices report anything dropped.
+- **Frontend:** `lib/constraints.ts` (model, newest wins, `mapRange` for edits), a marker gutter in each pane, menu items, a pending Align With shown in the status bar, and the constraint count with **Clear**.
+- **CLI:** `-align L1-L2:R1-R2` aligns blocks too.
+- **What each step became:**
+  1. Align With: two right-clicks, one per side, with Esc to cancel. The first pick is marked with stripes, and the status bar says what to do next.
+  2. Segments between anchors are diffed independently (Phase 1 engine), now including blocks.
+  3. Any number of alignments; Remove Alignment; Clear All.
+  4. Selections align as blocks, multi-line against multi-line (or one line).
+  5. Isolate acts immediately on a line or a selection; the partner becomes one-sided, and the rest of the change re-pairs.
+  6. Remove Isolation / Remove Alignment on a marked line; "Clear All Alignments and Isolations" in the menu and **Clear** in the status bar.
+  7. Purple bar for aligned lines, orange bracket for isolated ones (like BC), stripes for a pending pick; hatched fillers as before.
+  8. Stored by content plus context hash: restored on reopen and after swap, and re-found after reload. Lines inserted above elsewhere: still found. Line deleted elsewhere: dropped, with a notice.
+  9. Constraints follow their lines through typing, inserted and deleted lines, and copies. One whose lines are all deleted is dropped, with a notice; a block shrinks or grows with its lines.
+  10. **Edge cases tested:** overlapping and crossing anchors (newest wins: TS and Go); anchors on filler rows (menu disabled on gaps); an anchor and an isolation on one line (newest wins); isolating one line of a three-line change re-pairs the rest; edits that shift constrained lines; **golden test of the `Gibberish/1/2/3/4` vs `Gibberish/1/2/5/4` example** (`TestGibberishIsolateGolden`: isolate, then remove).
+- **Tests:** Go: block anchors, including a 3,000-case randomized test that blocks keep to their region; validation; ui golden and re-pairing tests; sanitize; remembered, swapped and externally edited constraints; session resolve and store. Frontend: newest wins, `mapRange` for 10 kinds of edit, markers, JSON round trip.
+- **Verified in the running app by Claude:**
+  - Gibberish: Isolate on left "3" gives left-only 3, then right-only 5; bracket marker; "1 isolation · Clear".
+  - Block Align With: left `foo` (2–4) with right `foo` (5–7) after the functions swapped places; `bar` becomes one-sided around it.
+  - An inserted line above moves the alignment from 2–4 to 3–5; deleting the block drops it with a notice.
+  - Right-click on a hatched gap disables Align With and Isolate.
+  - Close and reopen restores the isolation; Swap moves it to the other side; an outside edit plus Reload re-finds it at the new line; Remove Isolation re-pairs 5|3.
+  - Single-line Align With; a crossing one replaces it with a notice; Esc cancels a pending pick. No console errors.
 
 ## Phase 5: Folder Compare (Priority)
 
@@ -423,7 +458,7 @@ These are the features that make the tool smart, so budget extra time for them.
 | Milestone | Contents | Result |
 |---|---|---|
 | M0 ✅ | Phase 0 | CLI diff working; Wails rendering spike validated (done 2026-11-29) |
-| M1 | Phases 1–3 | Usable file diff and editor in a tabbed app |
+| M1 ✅ | Phases 1–3 | Usable file diff and editor in a tabbed app (done 2026-11-29) |
 | M2 | Phase 4 | Align With and Isolate working |
 | M3 | Phases 5–6 + minimal Phase 8 | Folder compare, sync, and sessions |
 | M4 | Phase 7 + rest of Phase 8 | Rules, unimportant differences, and full sessions |

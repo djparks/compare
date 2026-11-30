@@ -56,7 +56,7 @@ func runDiff(args []string, stdout, stderr io.Writer) int {
 	})
 
 	var cons diff.Constraints
-	fs.Func("align", "force left line L and right line R onto one row, as `L:R` (1-based; repeatable)", func(s string) error {
+	fs.Func("align", "align left line L with right line R, as `L:R`, or a block of lines with a block, as L1-L2:R1-R2 (1-based; repeatable)", func(s string) error {
 		an, err := parseAnchor(s)
 		cons.Anchors = append(cons.Anchors, an)
 		return err
@@ -138,18 +138,37 @@ func runDiff(args []string, stdout, stderr io.Writer) int {
 	return code
 }
 
-// parseAnchor parses "L:R" (1-based line numbers).
+// parseLines parses "N" or "N-M" (1-based, inclusive) into a 0-based
+// half-open range.
+func parseLines(s string) (start, end int, err error) {
+	from, to, isRange := strings.Cut(s, "-")
+	if !isRange {
+		to = from
+	}
+	n, err1 := strconv.Atoi(from)
+	m, err2 := strconv.Atoi(to)
+	if err1 != nil || err2 != nil || n < 1 || m < n {
+		return 0, 0, fmt.Errorf("want a line N or range N-M with 1 <= N <= M, got %q", s)
+	}
+	return n - 1, m, nil
+}
+
+// parseAnchor parses "L:R" (1-based line numbers), or "L1-L2:R1-R2" to
+// align a block of lines with a block.
 func parseAnchor(s string) (diff.Anchor, error) {
 	l, r, ok := strings.Cut(s, ":")
 	if !ok {
-		return diff.Anchor{}, fmt.Errorf("want L:R, got %q", s)
+		return diff.Anchor{}, fmt.Errorf("want L:R or L1-L2:R1-R2, got %q", s)
 	}
-	ln, err1 := strconv.Atoi(l)
-	rn, err2 := strconv.Atoi(r)
-	if err1 != nil || err2 != nil || ln < 1 || rn < 1 {
-		return diff.Anchor{}, fmt.Errorf("want positive line numbers L:R, got %q", s)
+	ls, le, err := parseLines(l)
+	if err != nil {
+		return diff.Anchor{}, err
 	}
-	return diff.Anchor{Left: ln - 1, Right: rn - 1}, nil
+	rs, re, err := parseLines(r)
+	if err != nil {
+		return diff.Anchor{}, err
+	}
+	return diff.Anchor{Left: ls, LeftEnd: le, Right: rs, RightEnd: re}, nil
 }
 
 // parseIsolation parses "left:N", "right:N" or "side:N-M" (1-based, inclusive).
@@ -167,16 +186,11 @@ func parseIsolation(s string) (diff.Isolation, error) {
 	if !ok {
 		return iso, fmt.Errorf("want left:N or right:N[-M], got %q", s)
 	}
-	from, to, isRange := strings.Cut(rng, "-")
-	if !isRange {
-		to = from
+	start, end, err := parseLines(rng)
+	if err != nil {
+		return iso, err
 	}
-	n, err1 := strconv.Atoi(from)
-	m, err2 := strconv.Atoi(to)
-	if err1 != nil || err2 != nil || n < 1 || m < n {
-		return iso, fmt.Errorf("want a line N or range N-M with 1 <= N <= M, got %q", rng)
-	}
-	iso.Start, iso.End = n-1, m
+	iso.Start, iso.End = start, end
 	return iso, nil
 }
 

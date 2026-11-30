@@ -81,6 +81,23 @@ export interface RowSpans {
 /** [startRow, endRow, unimportant 0|1], end exclusive. */
 export type Hunk = [number, number, number];
 
+/** An alignment: left lines [first, last] with right lines, 1-based, inclusive. */
+export interface AnchorSpec {
+  left: [number, number];
+  right: [number, number];
+}
+
+export interface IsolationSpec {
+  side: "left" | "right";
+  lines: [number, number];
+}
+
+/** Alignments and isolations; later entries are newer. */
+export interface ConstraintSet {
+  anchors: AnchorSpec[];
+  isolations: IsolationSpec[];
+}
+
 export interface DiffData {
   rows: Row[];
   spans: RowSpans[];
@@ -90,6 +107,10 @@ export interface DiffData {
   diffMillis: number;
   leftDirty: boolean;
   rightDirty: boolean;
+  /** The alignments and isolations this diff applied. */
+  constraints: ConstraintSet;
+  /** Something to tell the user, e.g. constraints that were dropped. */
+  notice?: string;
 }
 
 export interface TextView extends DiffData {

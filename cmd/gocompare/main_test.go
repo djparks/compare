@@ -34,6 +34,8 @@ func TestDiffExitCodes(t *testing.T) {
 		{"align out of range", []string{"diff", "-align", "99:1", td + "/left.txt", td + "/right.txt"}, exitError},
 		{"crossing anchors", []string{"diff", "-align", "1:3", "-align", "2:1", td + "/left.txt", td + "/right.txt"}, exitError},
 		{"bad align syntax", []string{"diff", "-align", "4", td + "/left.txt", td + "/right.txt"}, exitError},
+		{"align blocks", []string{"diff", "-align", "2-4:2-5", td + "/left.txt", td + "/right.txt"}, exitDiffer},
+		{"bad block", []string{"diff", "-align", "4-2:1", td + "/left.txt", td + "/right.txt"}, exitError},
 		{"bad isolate side", []string{"diff", "-isolate", "middle:4", td + "/left.txt", td + "/right.txt"}, exitError},
 		{"bad isolate range", []string{"diff", "-isolate", "left:5-2", td + "/left.txt", td + "/right.txt"}, exitError},
 		{"anchored and isolated", []string{"diff", "-align", "4:4", "-isolate", "left:4", td + "/left.txt", td + "/right.txt"}, exitError},

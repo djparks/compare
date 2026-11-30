@@ -83,18 +83,34 @@ func Align(ops []Op, left, right []string) []AlignedRow {
 // left-only rows come before right-only rows, as in Beyond Compare.
 func AlignWith(ops []Op, left, right []string, c *Constraints) []AlignedRow {
 	a := aligner{left: left, right: right, rows: make([]AlignedRow, 0, len(ops))}
+	// Block anchors' edges: a change run must not continue across one, or a
+	// line outside a block could be paired with one inside it.
+	var edges [][2]int
 	if !c.IsZero() {
 		a.isoLeft = c.isolationMask(Left, len(left))
 		a.isoRight = c.isolationMask(Right, len(right))
 		a.anchored = make(map[int]int, len(c.Anchors))
-		for _, an := range c.Anchors {
-			a.anchored[an.Left] = an.Right
+		for _, an := range c.sortedAnchors() {
+			if an.Single() {
+				a.anchored[an.Left] = an.Right
+				continue
+			}
+			le, re := an.Ends()
+			edges = append(edges, [2]int{an.Left, an.Right}, [2]int{le, re})
 		}
 	}
 
 	var dels, ins []runLine // the change run being collected
 	for i := 0; i < len(ops); i++ {
 		op := ops[i]
+		// Ops arrive segment by segment, and every op holds the position
+		// reached on both sides, so the first op at or past both
+		// coordinates of an edge is the first one beyond it.
+		for len(edges) > 0 && op.A >= edges[0][0] && op.B >= edges[0][1] {
+			a.run(dels, ins)
+			dels, ins = dels[:0], ins[:0]
+			edges = edges[1:]
+		}
 		switch {
 		case op.Kind == OpEqual:
 			a.run(dels, ins)
