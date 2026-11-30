@@ -6,6 +6,7 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 )
 
 // apply rebuilds both sides from an edit script so tests can check that the
@@ -335,5 +336,58 @@ func BenchmarkLines(b *testing.B) {
 				Lines(left, right)
 			}
 		})
+	}
+}
+
+// regularEdits is a file with a changed line every `every` lines, each
+// change unique: many equally good blocks to anchor on.
+func regularEdits(n, every int) (a, b []string) {
+	a, b = make([]string, n), make([]string, n)
+	for i := range a {
+		a[i] = fmt.Sprintf("line %06d the quick brown fox", i)
+		b[i] = a[i]
+		if i%every == 0 {
+			b[i] = strings.Replace(b[i], "quick", "slow", 1)
+		}
+	}
+	return a, b
+}
+
+// Histogram must not go quadratic when many anchor candidates tie: always
+// taking the first one peeled off one block per recursion (432 ms at 200k
+// lines; about 25 ms now). The limit is generous so slow CI machines and
+// the race detector pass, while the old behaviour (seconds under -race)
+// fails.
+func TestHistogramManyEqualBlocks(t *testing.T) {
+	if testing.Short() {
+		t.Skip("timing test")
+	}
+	a, b := regularEdits(200_000, 100)
+	start := time.Now()
+	ops, err := Compare(Input{Keys: a}, Input{Keys: b}, Options{Algorithm: Histogram})
+	took := time.Since(start)
+	if err != nil {
+		t.Fatal(err)
+	}
+	apply(t, ops, a, b)
+	changes := 0
+	for _, op := range ops {
+		if op.Kind != OpEqual {
+			changes++
+		}
+	}
+	if changes != 2*2000 { // each changed line is one delete plus one insert
+		t.Errorf("%d changed ops, want %d (not minimal)", changes, 2*2000)
+	}
+	if took > 2*time.Second {
+		t.Errorf("histogram took %v on 200k lines with regular edits", took)
+	}
+}
+
+func BenchmarkHistogramManyEqualBlocks(b *testing.B) {
+	left, right := regularEdits(100_000, 100)
+	b.ReportAllocs()
+	for i := 0; i < b.N; i++ {
+		_, _ = Compare(Input{Keys: left}, Input{Keys: right}, Options{Algorithm: Histogram})
 	}
 }

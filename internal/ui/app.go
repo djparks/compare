@@ -109,8 +109,12 @@ type InitialState struct {
 	Version string `json:"version"`
 }
 
-// Initial returns the launch state from the command-line paths.
+// Initial returns the launch state from the command-line paths. The
+// frontend calls it once when it starts, so comparisons still registered
+// from an earlier page load (a reload in "wails dev") are forgotten: their
+// tabs are gone, and their unsaved edits shouldn't block quitting.
 func (a *App) Initial() InitialState {
+	a.closeAll()
 	st := InitialState{Warning: a.warning, Version: a.version}
 	switch len(a.args) {
 	case 0:

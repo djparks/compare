@@ -241,7 +241,7 @@ Tags used in this revision:
     - Increase Indent / Decrease Indent
 16. Detect external file changes with `fsnotify` and prompt the user to reload. Handle editors that save by writing a temp file and renaming it over the original. *(expanded)*
 
-**Status (2026-11-29): implemented, unit-tested, and checked in the running app by Claude (Chrome against `wails dev`). Native-window checks pending (see the end of this list).**
+**Status (2026-11-29): implemented, unit-tested, and every step validated in the running app by Claude (Chrome against `wails dev`; see the review table below). Native-window checks pending (see the end of this list).**
 - **New Go packages:**
   - `internal/editor`: `Doc`, one editable side. The frontend sends the whole text after edits.
     - Line endings: unchanged lines keep their own terminator, even in mixed files, and the final-newline state is kept.
@@ -281,6 +281,37 @@ Tags used in this revision:
   - CodeMirror's active-line fill hid the row colour of the cursor's row.
   - Undoing an edit inside a collapsed section scrolled the pane 3,600 px sideways. CodeMirror measured the cursor inside the collapsed block; a `scrollHandler` now scrolls to the bar vertically instead.
   - The details pane said "(no line)" before any row was selected.
+- **Review pass (2026-11-29): each step checked against the code and in the app.**
+
+  | Step | Validated by | Result |
+  |---|---|---|
+  | 1 Layout, virtualized | 100k-line pair opens in 1.35 s (dev build); only visible lines in the DOM | ✅ |
+  | 2 Synced scrolling | Pixel sync; with wrap, the same lines sit at the same y after scrolling either pane past an unevenly wrapped line | ✅ |
+  | 3 Overview map | Click at 75% scrolls to ~75%; minor (ignored) differences drawn grey | ✅ |
+  | 4 Navigation | F7/F8, Shift+F8, ⤒/⤓, "Difference n of N" | ✅ |
+  | 5 Line details | Character highlights; blank (not collapsed) with no current row | ✅ |
+  | 6 View filter | Diffs, Same, Context 3 → 7 bars, Context 0 → 13 bars; panes stay level | ✅ |
+  | 7 Copy left/right | Strip ▶/◀, ⌘⌥→, menu Copy / Copy Line / Copy All; each undone by one ⌘Z | ✅ |
+  | 8.1–8.2 Buffer, undo | CodeMirror rope and per-side history | ✅ |
+  | 8.3 Re-diff | 300 ms debounce. Go re-diff per edit: 2.5 ms at 10k lines, 21 ms at 100k (`BenchmarkRediff`). In the app at 100k lines: ~0.5 s round trip in the dev build, main thread blocked once for 54 ms, typing never stalls. **Full re-diff is enough; incremental not needed.** | ✅ |
+  | 8.4 Save | Save, dirty dot and label, close prompt, encoding/line endings kept; Save re-creates a file deleted on disk | ✅ (Save As dialog: native check) |
+  | 9 Copy/paste | Menu Cut/Copy/Paste via the Wails clipboard; Paste to Replace Side (CRLF normalized) and its undo | ✅ (⌘C/⌘V/⌘X: native check) |
+  | 10 Swap, F5, read-only | Swap; Reload asks with unsaved edits; 🔒 blocks typing and disables copies into that side | ✅ |
+  | 11 Word wrap | 6-row line padded to its 7-row partner; alignment kept while scrolling | ✅ |
+  | 12 Whitespace, tab width | Tab arrow and space dots; tab width from Settings | ✅ |
+  | 13 Toolbar filters, Minor | Minor on: ignored line counts (2 differences) and Same hides it; off: "1 difference (+1 ignored)" | ✅ |
+  | 14 File info bar | Encoding "Save as" converts, "Reopen as" re-reads (asks first with edits), line endings convert | ✅ (format dropdown waits for Phase 7 rules) |
+  | 15 Context menu | Copy to Right/Left, Copy Line, Copy All, indent | ✅ (Align With, Isolate: Phase 4; Replacement: Phase 7) |
+  | 16 External changes | Rename-over edit and in-place edit → banner → Reload; deletion → banner, Save writes it back | ✅ |
+
+- **Fixed in the review pass:**
+  - **Histogram diff was quadratic** when many blocks tie as anchors: 139 ms for 100k lines with 1% changed (Myers: 11 ms), 432 ms at 200k. It now prefers the tied block nearest the middle, so the recursion splits evenly: 6.6 ms. Regression test `TestHistogramManyEqualBlocks`. Phase 1's benchmarks missed this because their changed lines were all the same text, so they never tied.
+  - Copy All replaced the whole document, which threw the view back to the top. It is now one change per hunk, so the view stays put; still one undo step.
+  - After a copy, focus moves to the side that changed, so ⌘Z undoes it right away (it used to stay on the menu or the other pane).
+  - Save was disabled for a side whose file was deleted on disk; it is enabled now.
+  - A page reload in `wails dev` left comparisons registered in Go, so their unsaved edits would block quitting. `Initial()` now forgets them.
+  - `wails build` failed at "Generating bindings" when `frontend/dist` was empty: the app refused to start without a built frontend even in the bindings run. That run is now recognized by its `bindings` build tag.
+  - The line details pane collapsed to zero height with no current row.
 - **Still to check in the native window (user):** ⌘C/⌘V/⌘X with the new Edit menu, the quit prompt with unsaved edits, and the Save As dialog.
 
 ## Phase 4: Align With and Isolate (Priority)

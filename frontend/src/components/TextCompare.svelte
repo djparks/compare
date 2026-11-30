@@ -51,7 +51,7 @@
   /** Bumped whenever rows or the filter change, so derived UI recomputes. */
   let rev = $state(0);
   let banners = $state<Partial<Record<SideName, FileChange>>>({});
-  let menu = $state<{ x: number; y: number; items: MenuEntry[] } | null>(null);
+  let menu = $state<{ x: number; y: number; items: MenuEntry[]; side: Side } | null>(null);
   let strip = $state<{ i: number; y: number; h: number }[]>([]);
   let viewport = $state<[number, number]>([0, 0]);
 
@@ -383,26 +383,29 @@
     const h = panes.hunkAtRow(row);
     if (h < 0) return void app.toast("Put the cursor on a difference to copy it.", "info");
     const [s, e] = panes.hunks[h]!;
-    report(panes.copyRows(s, e, from));
+    report(panes.copyRows(s, e, from), other(from));
   }
 
   async function copyLine(from: Side, row: number) {
     await flush();
-    if (panes && row >= 0) report(panes.copyRows(row, row + 1, from));
+    if (panes && row >= 0) report(panes.copyRows(row, row + 1, from), other(from));
   }
 
   async function copyAll(from: Side) {
-    if (panes) report(panes.copyAll(from));
+    await flush();
+    if (panes) report(panes.copyAll(from), other(from));
   }
 
-  function report(msg: string) {
+  function report(msg: string, to?: Side) {
     if (msg) app.toast(msg, "info");
+    // Focus the side that changed, so ⌘Z undoes the copy right away.
+    else if (to) panes?.pane(to).view.focus();
   }
 
   async function pasteReplace(side: Side) {
     try {
       const text = await clipboard.read();
-      if (panes) report(panes.replaceAll(side, text));
+      if (panes) report(panes.replaceAll(side, text), side);
     } catch (e) {
       app.toast(`Couldn't read the clipboard: ${errorText(e)}`);
     }
@@ -419,6 +422,7 @@
     const hasSel = !p.view.state.selection.main.empty;
     const phase = (n: number) => `Arrives in Phase ${n}`;
     menu = {
+      side,
       x: e.clientX,
       y: e.clientY,
       items: [
@@ -489,7 +493,7 @@
   async function stripCopy(i: number, from: Side) {
     await flush();
     const h = panes?.hunks[i];
-    if (h && panes) report(panes.copyRows(h[0], h[1], from));
+    if (h && panes) report(panes.copyRows(h[0], h[1], from), other(from));
   }
 
   // --- details pane -------------------------------------------------------
@@ -647,7 +651,8 @@
             onclick={() => (readOnly[side - 1] = !readOnly[side - 1])}
             disabled={!id}>{readOnly[side - 1] ? "🔒" : "🔓"}</button
           >
-          <button onclick={() => save(side)} disabled={!id || !dirty[side - 1]} title="Save the {name} file ({MOD}S saves both)">Save</button>
+          <button onclick={() => save(side)} disabled={!id || (!dirty[side - 1] && !banners[name]?.deleted)}
+            title="Save the {name} file ({MOD}S saves both)">Save</button>
           <button onclick={() => save(side, true)} disabled={!id} title="Save the {name} file under another name">Save As…</button>
         </div>
         <FileInfoBar
@@ -735,7 +740,17 @@
 </div>
 
 {#if menu}
-  <ContextMenu x={menu.x} y={menu.y} items={menu.items} onclose={() => (menu = null)} />
+  <ContextMenu
+    x={menu.x}
+    y={menu.y}
+    items={menu.items}
+    onclose={() => {
+      // Back to the pane, so ⌘Z or typing works right after a menu action.
+      const side = menu?.side;
+      menu = null;
+      if (side) panes?.pane(side).view.focus();
+    }}
+  />
 {/if}
 
 <style>

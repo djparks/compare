@@ -4,7 +4,7 @@
 // owns the data flow (loading, re-diffing, saving); this owns the editors.
 
 import { layoutDecorations, RowHeights, rowDecorations, sideLayout, type SideLayout } from "./align";
-import { copyAll, copyRows, lineCount, other, type Side } from "./edits";
+import { copyAll, copyAllRows, copyRows, lineCount, minimalChange, other, type Side } from "./edits";
 import { countedHunks, hiddenRows, hunkAt, type ViewFilter } from "./filter";
 import { docTop, PaneGeometry } from "./geometry";
 import { Pane, type PaneConfig, type PaneEvents } from "./pane";
@@ -329,8 +329,11 @@ export class TextPanes {
   copyAll(from: Side): string {
     const dst = this.pane(other(from));
     if (dst.readOnly) return `The ${other(from) === 1 ? "left" : "right"} side is read-only.`;
-    const change = copyAll(this.pane(from).view.state.doc, dst.view.state.doc);
-    if (change) dst.apply(change);
+    const src = this.pane(from).view.state.doc;
+    // Per hunk when the rows are current, so the view stays put; one
+    // trimmed change otherwise.
+    const changes = this.stale() ? copyAll(src, dst.view.state.doc) : copyAllRows(this.rows, this.hunks, from, src, dst.view.state.doc);
+    if (changes && (!Array.isArray(changes) || changes.length)) dst.apply(changes);
     return "";
   }
 
@@ -338,9 +341,8 @@ export class TextPanes {
   replaceAll(side: Side, text: string): string {
     const p = this.pane(side);
     if (p.readOnly) return `The ${side === 1 ? "left" : "right"} side is read-only.`;
-    const doc = p.view.state.doc;
-    const normalized = text.replace(/\r\n?/g, "\n");
-    if (doc.toString() !== normalized) p.apply({ from: 0, to: doc.length, insert: normalized }, "input.paste");
+    const change = minimalChange(p.view.state.doc.toString(), text.replace(/\r\n?/g, "\n"));
+    if (change) p.apply(change, "input.paste");
     return "";
   }
 

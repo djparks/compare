@@ -61,6 +61,7 @@
   }
   .line {
     display: flex;
+    min-height: var(--line-h);
     white-space: pre;
     min-width: max-content;
   }

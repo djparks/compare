@@ -19,7 +19,7 @@ import (
 // runGUI opens the desktop app. paths holds zero, one or two paths from the
 // command line.
 func runGUI(paths []string, stderr io.Writer) int {
-	if !frontend.Built() {
+	if !frontend.Built() && !generatingBindings {
 		fmt.Fprintln(stderr, "gocompare: this binary was built without the GUI frontend.\n"+
 			"Build it with \"make gui\" (or run \"make gui-dev\"), or use \"gocompare diff\" for the command line.")
 		return exitError

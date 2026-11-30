@@ -310,17 +310,24 @@ func (a *App) unsaved() int {
 	return n
 }
 
-func (a *App) shutdown() {
+// closeAll forgets every open comparison.
+func (a *App) closeAll() {
 	a.mu.Lock()
 	ids := make([]int, 0, len(a.compares))
 	for id := range a.compares {
 		ids = append(ids, id)
 	}
-	w := a.watcher
 	a.mu.Unlock()
 	for _, id := range ids {
 		a.CloseText(id)
 	}
+}
+
+func (a *App) shutdown() {
+	a.closeAll()
+	a.mu.Lock()
+	w := a.watcher
+	a.mu.Unlock()
 	if w != nil {
 		_ = w.Close()
 	}

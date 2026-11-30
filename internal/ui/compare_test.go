@@ -123,6 +123,14 @@ func TestRediffSettingsAndUnsaved(t *testing.T) {
 	if n := a.unsaved(); n != 1 {
 		t.Errorf("unsaved = %d, want 1", n)
 	}
+	// A reloaded frontend starts over: old comparisons are forgotten.
+	a.Initial()
+	if n := a.unsaved(); n != 0 {
+		t.Errorf("unsaved after Initial = %d, want 0", n)
+	}
+	if _, err := a.Rediff(v.ID, TextEdit{}); err == nil {
+		t.Error("comparison still open after Initial")
+	}
 }
 
 func TestReloadText(t *testing.T) {

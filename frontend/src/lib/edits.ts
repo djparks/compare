@@ -84,7 +84,42 @@ export function copyRows(rows: Row[], s: number, e: number, from: Side, src: Tex
   return replaceLines(dst, da, db, linesOf(src, sa, sb));
 }
 
-/** The change that makes dst a copy of src ("Copy All"). */
+/**
+ * The smallest single change that turns text `from` into `to`: the common
+ * start and end are left alone. Replacing a whole document instead makes
+ * CodeMirror lose its scroll position and the cursor, and makes undo
+ * select everything.
+ */
+export function minimalChange(from: string, to: string): ChangeSpec | null {
+  if (from === to) return null;
+  let start = 0;
+  const max = Math.min(from.length, to.length);
+  while (start < max && from.charCodeAt(start) === to.charCodeAt(start)) start++;
+  let end = 0;
+  while (end < max - start && from.charCodeAt(from.length - 1 - end) === to.charCodeAt(to.length - 1 - end)) end++;
+  // Don't split a surrogate pair (an emoji) at either edge.
+  const isLow = (s: string, i: number) => i > 0 && i < s.length && (s.charCodeAt(i) & 0xfc00) === 0xdc00;
+  while (start > 0 && (isLow(from, start) || isLow(to, start))) start--;
+  while (end > 0 && (isLow(from, from.length - end) || isLow(to, to.length - end))) end--;
+  return { from: start, to: from.length - end, insert: to.slice(start, to.length - end) };
+}
+
+/**
+ * "Copy All" as one change per hunk, so lines that are already the same are
+ * never touched and the view keeps its place. hunks must cover every row
+ * whose text differs (diff.Hunks does, including ignored differences).
+ * Ranges refer to the original dst document, as CodeMirror expects.
+ */
+export function copyAllRows(rows: Row[], hunks: [number, number, ...number[]][], from: Side, src: Text, dst: Text): ChangeSpec[] {
+  const out: ChangeSpec[] = [];
+  for (const [s, e] of hunks) {
+    const ch = copyRows(rows, s, e, from, src, dst);
+    if (ch) out.push(ch);
+  }
+  return out;
+}
+
+/** The change that makes dst a copy of src ("Copy All") when no rows are at hand. */
 export function copyAll(src: Text, dst: Text): ChangeSpec | null {
-  return src.eq(dst) ? null : { from: 0, to: dst.length, insert: src.toString() };
+  return src.eq(dst) ? null : minimalChange(dst.toString(), src.toString());
 }
